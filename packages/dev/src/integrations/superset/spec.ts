@@ -1,16 +1,9 @@
-import type {
-  IntegrationSpec,
-  MachineValues,
-  SessionContext,
-} from "../../config/types.ts"
-import {
-  type Checkout,
-  checkoutOf,
-  pickEntry,
-  remoteKey,
-  where,
-} from "../local-repo.ts"
+import type { IntegrationSpec } from "../../config/types.ts"
 import { SLUG, SUPERSET_BROWSER_PLACEMENT } from "../patterns.ts"
+import { workspaces } from "./adapter.ts"
+import { supersetProject } from "./project.ts"
+
+export { supersetProject, supersetProjectIn } from "./project.ts"
 
 /**
  * Where Superset checks out its workspaces by default: `~/.superset/worktrees/`,
@@ -43,84 +36,6 @@ export function hasWorktree(stdout: string, root: string): boolean {
   } catch {
     return false
   }
-}
-
-type SupersetProject = {
-  id?: unknown
-  name?: unknown
-  path?: unknown
-  repo?: unknown
-}
-
-const text = (value: unknown): string | undefined =>
-  typeof value === "string" && value !== "" ? value : undefined
-
-/**
- * This repository's project in `superset projects list --local --json`
- * output, or why there's none.
- */
-export function supersetProjectIn(
-  stdout: string,
-  checkout: Checkout,
-): MachineValues {
-  let projects: SupersetProject[]
-  try {
-    const parsed: unknown = JSON.parse(stdout)
-    const list = Array.isArray(parsed)
-      ? parsed
-      : (parsed as { projects?: unknown })?.projects
-    projects = Array.isArray(list) ? (list as SupersetProject[]) : []
-  } catch {
-    return {
-      problem:
-        "`superset projects list --local --json` printed something other than JSON.",
-    }
-  }
-  const found = pickEntry(
-    // Ids land in shell commands: only ones a config field would allow.
-    projects.filter((p) => SLUG.regex.test(text(p.id) ?? "")),
-    checkout,
-    {
-      pathOf: (p) => text(p.path),
-      keysOf: (p) => [remoteKey(text(p.repo))],
-    },
-  )
-  if ("entry" in found) {
-    return { values: { project: text(found.entry.id) as string } }
-  }
-  const at = where(checkout)
-  if ("ambiguous" in found) {
-    const listed = found.ambiguous
-      .map((p) => `${text(p.name) ?? text(p.id)} (${text(p.path)})`)
-      .join(", ")
-    return {
-      problem: `Superset has several projects on this machine for this repository's origin, none at ${at}: ${listed}. Remove the extra ones, or set this checkout up with \`superset projects setup <project id> --local --import ${at}\`.`,
-    }
-  }
-  return {
-    problem: `Superset has no project for this repository (${at}) on this machine. Adopt your team's with \`superset projects setup <project id> --local --import ${at}\`, or add one with \`superset projects create --local --import ${at}\` (or from Superset's app), then run this again.`,
-  }
-}
-
-/**
- * Which Superset project this checkout is, on this machine: the one whose
- * `path` is the main checkout, else the one whose `repo` is origin. Never
- * sets one up.
- */
-export async function supersetProject(
-  session: SessionContext,
-): Promise<MachineValues> {
-  const checkout = await checkoutOf(session)
-  const out = await session.run(
-    ["superset", "projects", "list", "--local", "--json"],
-    session.root,
-  )
-  return out === undefined
-    ? {
-        problem:
-          "Couldn't list Superset's projects (`superset projects list --local --json` failed). Superset must be running and signed in: check `superset auth whoami`.",
-      }
-    : supersetProjectIn(out, checkout)
 }
 
 export const superset: IntegrationSpec = {
@@ -165,8 +80,10 @@ export const superset: IntegrationSpec = {
       },
     },
     workspaces: {
+      // Also an adapter (`adapter.ts`), run first: it reads `tags` whether
+      // it's a string or a list, so an agent never indexes the string.
       workspaces: {
-        cli: "`superset ws list --local --json`, keeping every one with no `archivedAt`, in every project, not only `{project}`: an issue's workspace can be in another Superset project (the same repository set up twice, or work moved between them), and it still counts as started. With <repository>, the same list. Each has `id`, `name`, `branch`, `projectId`, and `tags` (its sidebar section, empty for none); a workspace whose `projectId` isn't `{project}` has no `section` here, since that project's sections aren't this one's. This session runs in the one whose `id` is `$SUPERSET_WORKSPACE_ID`, or, with that unset, whose `worktreePath` is `git rev-parse --show-toplevel`",
+        cli: "`superset ws list --local --json`, keeping every one with no `archivedAt`, in every project, not only `{project}`: an issue's workspace can be in another Superset project (the same repository set up twice, or work moved between them), and it still counts as started. With <repository>, the same list. Each has `id`, `name`, `branch`, `projectId`, and `tags`, which names its sidebar section: take the section name as given, never indexed, since `ws list` gives it as one string (`\"new group\"`, the whole name) and other commands as a list (`[\"new group\"]`, its first entry); empty is none. A workspace whose `projectId` isn't `{project}` has no `section` here, since that project's sections aren't this one's. This session runs in the one whose `id` is `$SUPERSET_WORKSPACE_ID`, or, with that unset, whose `worktreePath` is `git rev-parse --show-toplevel`",
       },
       repositories: {
         cli: "`superset projects list --local --json` (a list, or one under `projects`): each project's `name` (else its `id`) as `name`, its `repo` as `remote` (a URL turned into `<host>/<owner>/<repo>`), and its `path`; `current` for the one whose `id` is `{project}`",
@@ -179,6 +96,7 @@ export const superset: IntegrationSpec = {
       },
     },
   },
+  adapters: { workspaces },
   detect(ctx) {
     const worktrees = ctx.git(["worktree", "list", "--porcelain"]) ?? ""
     const count = worktrees
