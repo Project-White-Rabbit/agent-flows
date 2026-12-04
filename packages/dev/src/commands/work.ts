@@ -394,12 +394,27 @@ const STAND_INS = {
 } as const
 
 /**
+ * `name` without what doesn't tell one name's shape from another: runs of
+ * spaces, empty brackets, and the spaces before a `:` or `,`.
+ */
+function looseName(name: string): string {
+  return name
+    .replace(/\(\s*\)|\[\s*\]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/ (?=[:,])/g, "")
+    .trim()
+}
+
+/**
  * Whether `name` reads as `template` filled in for the issue `id`, whatever
  * its title, priority, category, and due date were then: the id where the
  * template puts it, and the template's own words and separators around the
  * rest. A name someone gave the workspace by hand doesn't, unless they kept
  * the template's shape. Without `{id}` in the template nothing tells the two
- * apart, so no name counts.
+ * apart, so no name counts. What an earlier build left where a part dropped
+ * out (a space before `:` or `,`, empty brackets) doesn't count against it:
+ * `P1-4467 : Fix it` follows `{priority}-{id:short} ({due:M/D}): {title}`,
+ * so sync renames it to `P1-4467: Fix it`.
  */
 export function followsTemplate(
   name: string,
@@ -409,6 +424,7 @@ export function followsTemplate(
   if (!/\{id[:}]/.test(template)) {
     return false
   }
+  const loose = looseName(name)
   const keys = Object.keys(STAND_INS) as (keyof typeof STAND_INS)[]
   // Every combination of the parts that can drop out, the title included.
   for (let mask = 0; mask < 1 << keys.length; mask++) {
@@ -422,11 +438,11 @@ export function followsTemplate(
     keys.forEach((key, i) => {
       values[key] = mask & (1 << i) ? STAND_INS[key] : ""
     })
-    let pattern = escapeRegex(fillName(template, values))
+    let pattern = escapeRegex(looseName(fillName(template, values)))
     for (const stand of Object.values(STAND_INS)) {
       pattern = pattern.replaceAll(stand, ".+?")
     }
-    if (new RegExp(`^${pattern}$`).test(name.replace(/\s+/g, " ").trim())) {
+    if (new RegExp(`^${pattern}$`).test(loose)) {
       return true
     }
   }
