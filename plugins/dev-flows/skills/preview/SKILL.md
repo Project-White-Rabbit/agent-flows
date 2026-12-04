@@ -1,6 +1,6 @@
 ---
-description: Open the page the current work changed in a browser, on this worktree's dev server (starting it when it isn't running): the workspace app's browser, else this session's browser tools, else the system's.
-argument-hint: "[<page path, URL, or description> | help]"
+description: Open the page the current work changed in a browser, on this worktree's dev server (starting it when it isn't running): the workspace app's browser, else this session's browser tools, else the system's. Use it when the person wants to watch the work in a browser (to see, try, check, or test it there), before driving the page any other way (no ad hoc headless browser or script); then it tries what they asked in that same browser. Not for running the test suite or the repo's e2e tests.
+argument-hint: "[<page path, URL, or description> | help] [<what to try>]"
 ---
 
 <!-- Generated: sends /dev-flows:preview to the preview flow in dev-flows-base. Do not edit by hand. -->
