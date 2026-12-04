@@ -114,6 +114,8 @@ export type FieldSpec = {
   required?: boolean
   /** Required for any field an op uses, since ops become shell commands. */
   pattern?: FieldPattern
+  /** Only for a `number`: the smallest value it takes (unset: any number greater than 0). */
+  min?: number
   /** A rule the value as a whole must meet, past its type and pattern: what's wrong, or undefined. */
   check?(value: FieldValue): string | undefined
   /**

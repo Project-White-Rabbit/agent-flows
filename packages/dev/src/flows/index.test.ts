@@ -800,7 +800,7 @@ describe("dev flows", () => {
       files.find((f) => f.path === "flows/claude/finish/references/run.md")
         ?.content ?? ""
     expect(main).toMatch(
-      /finish\.ciTimeout finish\.blockingReviewers finish\.requireClean finish\.runReady --optional/,
+      /finish\.ciTimeout finish\.blockingReviewers finish\.requireClean finish\.runReady finish\.catchUps --optional/,
     )
     expect(main).toContain("`null` reads as 30")
     expect(run).toContain("--timeout <ciTimeout × 60> --required-only")
@@ -827,7 +827,9 @@ describe("dev flows", () => {
     expect(wrapper("finish")).toContain(
       'argument-hint: "[stack | branch] [squash | merge | rebase] [no-ready]"',
     )
-    expect(main).toMatch(/finish\.requireClean finish\.runReady --optional/)
+    expect(main).toMatch(
+      /finish\.requireClean finish\.runReady finish\.catchUps/,
+    )
     const decide = main.indexOf("### 1f. Ready")
     expect(decide).toBeGreaterThan(main.indexOf("### 1e."))
     expect(main.slice(decide)).toContain('ready.ts" last')
@@ -842,6 +844,45 @@ describe("dev flows", () => {
     const mark = ready.indexOf('ready.ts" mark --mode <mode>')
     expect(mark).toBeGreaterThan(-1)
     expect(ready.indexOf("run ready.before")).toBeGreaterThan(mark)
+  })
+
+  it("catches a branch that fell behind during the CI wait up and waits again, within finish.catchUps", () => {
+    const main =
+      files.find((f) => f.path === "flows/claude/finish/flow.md")?.content ?? ""
+    const run =
+      files.find((f) => f.path === "flows/claude/finish/references/run.md")
+        ?.content ?? ""
+    expect(main).toContain("`null` reads as 3")
+    expect(main).toContain(
+      "**The only push between the CI wait and the merge is a catch-up**",
+    )
+    expect(main).not.toContain("Nothing is pushed between the CI pass")
+    expect(run).toContain(
+      "Push nothing from here to the merge but a catch-up, and every catch-up goes back to the CI wait on its new head.",
+    )
+    const state = run.indexOf("### Merge state")
+    const catchUp = run.indexOf("### Catch up")
+    const merge = run.indexOf("### Merge one branch")
+    expect(state).toBeGreaterThan(run.indexOf("### Wait for CI"))
+    expect(catchUp).toBeGreaterThan(state)
+    expect(merge).toBeGreaterThan(catchUp)
+    const section = run.slice(catchUp, merge)
+    // Only with full sync, only for one branch, and only up to the cap.
+    expect(section).toContain("`<syncMode>` is `full`")
+    expect(section).toContain("A `stack` stops")
+    expect(section).toContain("Fewer than `<catchUps>` catch-ups have run")
+    expect(section).toContain("or raise finish.catchUps.")
+    // Sync, or ready loop when finish ran ready, then everything from the
+    // beforeCi hooks again on the new head.
+    expect(section).toContain("with the argument `loop` again")
+    expect(section).toContain("but only by resolving conflicts in <files>")
+    expect(section).toContain(
+      "go back to **The repo's `beforeCi` hooks** above and run everything from there again on the new head",
+    )
+    expect(section).toContain("a fresh `ci start` and CI wait")
+    // A host refusing a merge as out of date is behind too.
+    expect(run).toContain("treat it as `behind` and catch up as above")
+    expect(run).toContain("- **Catch-ups:** how many times finish caught")
   })
 
   it("reads code-scanning alerts, works past rollups, and stops on no progress", () => {

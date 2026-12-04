@@ -392,6 +392,21 @@ describe("merge section", () => {
       ["finish.runReady must be true or false"],
     )
   })
+
+  it("takes how many times finish catches up to a base that moved", () => {
+    const base = { version: 3, repo: { baseBranch: "main" } }
+    for (const catchUps of [0, 1, 5]) {
+      expect(checkConfig({ ...base, finish: { catchUps } }).issues).toEqual([])
+    }
+    for (const catchUps of [-1, "3", true]) {
+      expect(checkConfig({ ...base, finish: { catchUps } }).issues).toEqual([
+        "finish.catchUps must be a number, 0 or more",
+      ])
+    }
+    expect(checkConfig({ ...base, finish: { catchUps: 1.5 } }).issues).toEqual([
+      "finish.catchUps must be a whole number",
+    ])
+  })
 })
 
 describe("ready section's CI settle rules", () => {
