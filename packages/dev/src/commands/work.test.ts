@@ -329,6 +329,20 @@ describe("followsTemplate", () => {
     expect(followsTemplate("#7 Fix", "#7", "#{id:short} {title}")).toBe(true)
   })
 
+  it("matches what an earlier build left where a bracketed part dropped", () => {
+    const template = "{priority}-{id:short} ({due:M/D}): {title}"
+    expect(workspaceName(ticket({ title: "Fix it" }), template)).toBe(
+      "High-12: Fix it",
+    )
+    for (const name of ["High-12 : Fix it", "High-12 (): Fix it"]) {
+      expect(followsTemplate(name, "ENG-12", template)).toBe(true)
+      expect(
+        refreshName(ticket({ title: "Fix it" }), { name }, template),
+      ).toEqual({ action: "rename", name: "High-12: Fix it", from: name })
+    }
+    expect(followsTemplate("High-13 : Fix it", "ENG-12", template)).toBe(false)
+  })
+
   it("matches names whose glued word or symbol dropped with its part", () => {
     for (const glue of ["@", "due "]) {
       const template = `{priority} {id:short} ${glue}{due:M/D}: {title:40}`
