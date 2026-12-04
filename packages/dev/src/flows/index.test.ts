@@ -1033,6 +1033,43 @@ describe("dev flows", () => {
     )
   })
 
+  it("runs preview when asked to test the work in a browser, and tries it in the browser that opened", () => {
+    for (const host of ["claude", "cursor", "codex", "amp"] as const) {
+      const wrapper =
+        renderDevFlowsFrontEnd(host).find((f) =>
+          /skills\/(dev-flows-)?preview\/SKILL\.md$/.test(f.path),
+        )?.content ?? ""
+      expect(wrapper).toContain(
+        "wants to watch the work in a browser (to see, try, check, or test it there)",
+      )
+      expect(wrapper).toContain("no ad hoc headless browser or script")
+      expect(wrapper).toContain(
+        "Not for running the test suite or the repo's e2e tests",
+      )
+    }
+    const skill =
+      files.find((f) => f.path === "flows/claude/preview/flow.md")?.content ??
+      ""
+    expect(skill).toContain("**The person's browser.**")
+    expect(skill).toContain(
+      "plainly runs in a workspace app with a browser beside it",
+    )
+    const step = skill.slice(
+      skill.indexOf("## 6. Try it"),
+      skill.indexOf("## 7. Report"),
+    )
+    expect(skill.indexOf("## 6. Try it")).toBeGreaterThan(
+      skill.indexOf("## 5. The repo's steps on the page"),
+    )
+    expect(step).toContain("With no `<test>`, go on to the report.")
+    expect(step).toContain(
+      "Never switch to a headless browser, a Playwright or Puppeteer script",
+    )
+    expect(step).toContain("after each step look at the page")
+    expect(step).toContain("as steps for the person to follow")
+    expect(skill).toContain("- **Tried:** with a `<test>`, what was tested")
+  })
+
   it("covers the gaps moving bitfab-dev onto the base found", () => {
     const all = (id: string) =>
       files
