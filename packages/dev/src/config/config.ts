@@ -312,6 +312,13 @@ function checkField(
       : `${where} must be true or false`
   }
   if (type === "number") {
+    if (field.min !== undefined) {
+      return typeof value === "number" &&
+        Number.isFinite(value) &&
+        value >= field.min
+        ? undefined
+        : `${where} must be a number, ${field.min} or more`
+    }
     return typeof value === "number" && Number.isFinite(value) && value > 0
       ? undefined
       : `${where} must be a number greater than 0`
