@@ -259,6 +259,26 @@ describe("inferLinearTeamKey", () => {
   })
 })
 
+describe("Linear priorities", () => {
+  // Linear reads a priority as a number (1 is urgent), so an agent that reads
+  // one has to be told the scale, or it guesses (HVT-4525 started as `high`).
+  const linear = INTEGRATIONS.find((s) => s.path === "integrations.linear")
+  const ops = linear?.provides.issueTracker as Record<
+    string,
+    Record<string, string>
+  >
+
+  it.each([
+    ["getIssue", "mcp"],
+    ["getIssue", "api"],
+    ["assignedIssues", "api"],
+  ])("%s %s says what each priority number means", (op, variant) => {
+    expect(ops[op][variant]).toContain(
+      "0 for none, 1 urgent, 2 high, 3 medium, 4 low",
+    )
+  })
+})
+
 describe("parseSentryConfig", () => {
   it("reads sentry.properties", () => {
     expect(

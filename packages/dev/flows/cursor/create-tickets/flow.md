@@ -85,7 +85,7 @@ Read the repo's agent instructions (`AGENTS.md`, `CLAUDE.md`, and the docs they 
     { "key": "login", "title": "Fix login for Acme", "priority": "urgent", "dueDate": "2026-10-30", "blocker": true }
   ],
   "options": { "<entry>": { "people": [{ "name": "Sam Lee" }], "projects": ["Dev tools"], "labels": ["Feature"], "cycles": [{ "id": "40", "startsAt": "2026-10-19", "endsAt": "2026-10-26", "current": true }] } },
-  "refs": { "<ID>": { "found": true, "title": "...", "closed": false, "priority": "high", "project": "Dev tools", "subIssues": [] } }
+  "refs": { "<ID>": { "found": true, "title": "...", "closed": false, "priority": "<urgent, high, medium, low, or none>", "project": "Dev tools", "subIssues": [] } }
 }
 ```
 

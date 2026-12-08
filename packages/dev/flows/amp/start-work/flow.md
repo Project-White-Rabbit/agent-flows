@@ -107,7 +107,7 @@ integration (a workspace app, or plain git worktrees); set it up with
    ```json
    {
      "tickets": [
-       { "id": "<ID>", "title": "...", "url": "...", "description": "...", "stage": "todo", "priority": "high", "category": "<its label by the kind of work, or null>", "dueDate": "<YYYY-MM-DD, or null>", "branchName": "<suggested branch, or null>" },
+       { "id": "<ID>", "title": "...", "url": "...", "description": "...", "stage": "todo", "priority": "<urgent, high, medium, low, or none>", "category": "<its label by the kind of work, or null>", "dueDate": "<YYYY-MM-DD, or null>", "branchName": "<suggested branch, or null>" },
        { "id": "<ID>", "missing": true }
      ],
      "workspaces": [

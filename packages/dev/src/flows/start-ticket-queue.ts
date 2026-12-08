@@ -14,7 +14,7 @@ import { RANKS, STAGES } from "./start-work.ts"
 
 const INPUT_EXAMPLE = `{
   "issues": [
-    { "id": "<ID>", "title": "...", "url": "...", "state": "<workflow state name>", "stage": "todo", "description": "...", "priority": "high", "dueDate": "<YYYY-MM-DD, or null>", "createdAt": "<when it was filed>", "creator": "<who filed it, or null>", "project": "<its tracker project, or null>", "openSubIssues": false, "pullRequests": [], "blocks": false, "link": false }
+    { "id": "<ID>", "title": "...", "url": "...", "state": "<workflow state name>", "stage": "todo", "description": "...", "priority": "<urgent, high, medium, low, or none>", "dueDate": "<YYYY-MM-DD, or null>", "createdAt": "<when it was filed>", "creator": "<who filed it, or null>", "project": "<its tracker project, or null>", "openSubIssues": false, "pullRequests": [], "blocks": false, "link": false }
   ],
   "workspaces": [
     { "integration": "<integration or instance>", "id": "...", "name": "...", "branch": "...", "section": "<section, or null>", "current": false }
