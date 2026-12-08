@@ -61,6 +61,18 @@ describe("dev flows", () => {
   const wrapper = (id: string) =>
     wrappers.find((f) => f.path === `skills/${id}/SKILL.md`)?.content ?? ""
 
+  it("gives no priority in an example of what the tracker returns", () => {
+    // An agent copies a literal from such an example instead of reading the
+    // issue: start-work named an urgent issue `P0` (high) that way.
+    for (const id of ["start-work", "start-ticket-queue", "create-tickets"]) {
+      const flow = files.find((f) => f.path === flowPath(id))?.content ?? ""
+      expect(flow, id).toContain(
+        `"priority": "<urgent, high, medium, low, or none>"`,
+      )
+      expect(flow, id).not.toMatch(/"(found|stage)": [^}]*"priority": "high"/)
+    }
+  })
+
   it("renders each flow's Claude Code skills", () => {
     expect(files.map((f) => f.path)).toEqual([
       "flows/claude/cancel/flow.md",

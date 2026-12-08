@@ -31,6 +31,11 @@ const API_FIELDS =
 const STATE_MAP =
   "named for <state>, any case: `todo` → Todo, `in progress` → In Progress, `in review` → In Review, `done` → Done, `canceled` → Canceled (or Cancelled); when the team has no state of that name, the first whose type matches: `todo` → `unstarted`, `in progress` → `started` (not one named for review), `in review` → a `started` state named for review (else `started`), `done` → `completed`, `canceled` → `canceled` (not Duplicate)"
 
+// Linear numbers its priorities the same in every workspace; an agent that
+// reads the number must map it, not guess.
+const PRIORITY_NUMBERS =
+  "`priority` is 0 for none, 1 urgent, 2 high, 3 medium, 4 low"
+
 // Key-shaped tokens that aren't ticket prefixes.
 const NOT_TEAM_KEYS = new Set(["UTF", "ISO", "ES", "SHA", "RFC", "CVE", "HTTP"])
 
@@ -138,8 +143,8 @@ export const linear: IntegrationSpec = {
       issueRef:
         "`{teamKey}-<n>` in any case, or a `https://linear.app/<workspace>/issue/{teamKey}-<n>` URL",
       getIssue: {
-        mcp: "The Linear MCP's `get_issue` with `id: <ID>` and `fields` including `priority`, `estimate`, `labels`, `cycleId`, `project`, `assignee`, `dueDate`, `parentId`, `attachments` (a pull request is one whose URL is a pull request's), and `gitBranchName` (the branch it suggests); its cycle's start from `list_cycles`, and its open sub-issues from `list_issues` with `parentId: <ID>` (open: not in a completed or canceled state)",
-        api: `${GRAPHQL} \`issue(id: "<ID>") { identifier title url description archivedAt state { name type } priority estimate labels { nodes { name } } cycle { number startsAt } project { name } assignee { name } dueDate parent { identifier } children(filter: { state: { type: { nin: ["completed", "canceled"] } } }) { nodes { identifier title priority dueDate cycle { number startsAt } } } attachments { nodes { url } } branchName }\`; \`branchName\` is the branch it suggests, and \`children\` its open sub-issues`,
+        mcp: "The Linear MCP's `get_issue` with `id: <ID>` and `fields` including `priority`, `estimate`, `labels`, `cycleId`, `project`, `assignee`, `dueDate`, `parentId`, `attachments` (a pull request is one whose URL is a pull request's), and `gitBranchName` (the branch it suggests); its `priority.value` is 0 for none, 1 urgent, 2 high, 3 medium, 4 low; its cycle's start from `list_cycles`, and its open sub-issues from `list_issues` with `parentId: <ID>` (open: not in a completed or canceled state)",
+        api: `${GRAPHQL} \`issue(id: "<ID>") { identifier title url description archivedAt state { name type } priority estimate labels { nodes { name } } cycle { number startsAt } project { name } assignee { name } dueDate parent { identifier } children(filter: { state: { type: { nin: ["completed", "canceled"] } } }) { nodes { identifier title priority dueDate cycle { number startsAt } } } attachments { nodes { url } } branchName }\`; \`branchName\` is the branch it suggests, and \`children\` its open sub-issues; ${PRIORITY_NUMBERS}, its own and each sub-issue's`,
       },
       // Also an adapter (`./adapter.ts`), which sync runs first: the
       // API's `contains` filter is exact, where the MCP's `query` is a fuzzy,
@@ -169,7 +174,7 @@ export const linear: IntegrationSpec = {
       },
       assignedIssues: {
         mcp: "The Linear MCP's `list_issues` with `team: {teamKey}`, `assignee: \"me\"`, `includeArchived: false`, and `limit: 250`, once per open state type (`triage`, `backlog`, `unstarted`, `started`), following `cursor` until `hasNextPage` is false, with each issue's `createdAt`, its creator's name, and its project's name. Then load each with `get_issue` for its sub-issues (open ones are in an open state type), its `attachments` (a pull request is one whose URL is a pull request's), and its relations (it blocks another issue through a `blocks` relation to an open one)",
-        api: `${GRAPHQL} \`viewer { assignedIssues(first: 100, after: <cursor>, filter: { team: { key: { eq: "{teamKey}" } }, state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }) { nodes { identifier title url description priority dueDate createdAt creator { name } botActor { name } state { name type } project { name } children { nodes { state { type } } } attachments { nodes { url } } relations { nodes { type relatedIssue { state { type } } } } } pageInfo { hasNextPage endCursor } } }\`, following \`endCursor\` until \`hasNextPage\` is false. \`priority\` is 0 for none, 1 urgent, 2 high, 3 medium, 4 low; open sub-issues and blocked issues are in an open state type; who filed it is \`creator.name\`, else \`botActor.name\` for one an integration filed; its project is \`project.name\`, none when null`,
+        api: `${GRAPHQL} \`viewer { assignedIssues(first: 100, after: <cursor>, filter: { team: { key: { eq: "{teamKey}" } }, state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }) { nodes { identifier title url description priority dueDate createdAt creator { name } botActor { name } state { name type } project { name } children { nodes { state { type } } } attachments { nodes { url } } relations { nodes { type relatedIssue { state { type } } } } } pageInfo { hasNextPage endCursor } } }\`, following \`endCursor\` until \`hasNextPage\` is false. ${PRIORITY_NUMBERS}; open sub-issues and blocked issues are in an open state type; who filed it is \`creator.name\`, else \`botActor.name\` for one an integration filed; its project is \`project.name\`, none when null`,
       },
       createIssue: {
         mcp: `The Linear MCP's \`save_issue\` with \`team: {teamKey}\`, \`title\`, \`description\`, \`assignee: "me"\` (unless \`<fields>\` names one), \`parentId: <parent>\` when given, \`state\` for <state> when given (as for \`updateIssue\`; \`todo\` is the team's state named Todo when it has one), and ${MCP_FIELDS}`,
