@@ -118,7 +118,7 @@ describe("checkHooks", () => {
     ).toEqual([
       "hooks.before[a].flows must list flows of cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
       "hooks.before[b].flows must list flows of cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
-      "hooks.before[c].modes must list modes of finish: default",
+      "hooks.before[c].modes must list modes of finish: default, cleanup",
       "hooks.before[d].flows must list flows of cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
     ])
     expect(check([{ name: "a", run: "x", flows: ["ready"] }]).issues).toEqual([
@@ -144,7 +144,35 @@ describe("checkHooks", () => {
     expect(
       check([{ name: "a", run: "x", on: "merged" }], "cancel.after").issues,
     ).toEqual([
-      "cancel.after[a].on: merged is only for finish.after and hooks.after, which know whether the pull request merged",
+      "cancel.after[a].on: merged is only for hooks.after, hooks.teardown, and finish.after, which know whether the pull request merged",
+    ])
+  })
+
+  it("takes only merged, flows, and modes of finish and cancel at the shared teardown", () => {
+    expect(
+      check(
+        [
+          { name: "a", run: "x", on: "merged" },
+          { name: "b", run: "x", flows: ["cancel"] },
+          { name: "c", run: "x", modes: ["cleanup", "force"] },
+          { name: "d", run: "x", flows: ["finish"], modes: ["cleanup"] },
+        ],
+        "hooks.teardown",
+      ).issues,
+    ).toEqual([])
+    expect(
+      check(
+        [
+          { name: "a", run: "x", on: "success" },
+          { name: "b", run: "x", flows: ["sync"] },
+          { name: "c", run: "x", modes: ["loop"] },
+        ],
+        "hooks.teardown",
+      ).issues,
+    ).toEqual([
+      "hooks.teardown[a].on can only be merged here: hooks.teardown isn't an after point, so it knows no outcome",
+      "hooks.teardown[b].flows must list flows of finish, cancel",
+      "hooks.teardown[c].modes must list modes of finish, cancel: default, cleanup, force",
     ])
   })
 

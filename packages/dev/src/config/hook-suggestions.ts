@@ -1,9 +1,9 @@
 // Hooks configure can offer, from what the checkout already has: checks CI
 // runs that ready would otherwise meet only after pushing (a version bump, a
 // changelog, a migration), the scripts that fix them, and teardown scripts for
-// after a merge. Read-only, like detection, and only ever offered: a guess at
-// a command is never written without the user, and configure tries each one
-// before it's written.
+// once a branch's work is over. Read-only, like detection, and only ever
+// offered: a guess at a command is never written without the user, and
+// configure tries each one it can before it's written.
 //
 // Runtime code: Node built-ins only.
 
@@ -45,8 +45,8 @@ const CHECK_FILE =
   /(?:check|verify)[-_]?(?:version|changelog|migrations?)|(?:version|changelog|migrations?)[-_]?(?:check|verify|gate)/
 const TEARDOWN_FILE = /(?:server|services|stack)[-_]?(?:down|stop)|teardown/
 
-/** A branch's resources go once it lands, or once it's thrown away. */
-const TEARDOWN_POINTS = ["finish.after", "cancel.after"] as const
+/** A branch's resources go once it lands, or once it's thrown away: one point for both. */
+const TEARDOWN_POINT = "hooks.teardown"
 
 /** CI lines worth running before cleanup. */
 const CI_CHECK = /version|changelog|migrat/i
@@ -180,17 +180,11 @@ export function suggestHooks(ctx: DetectContext): HookSuggestion[] {
           evidence: `${where} has a \`${name}\` script`,
         })
       } else if (TEARDOWN_NAME.test(name)) {
-        for (const point of TEARDOWN_POINTS) {
-          out.push({
-            point,
-            hook: {
-              name,
-              on: "success",
-              run: scriptCommand(runner, dir, name),
-            },
-            evidence: `${where} has a \`${name}\` script; check it takes no arguments, or which branch to tear down`,
-          })
-        }
+        out.push({
+          point: TEARDOWN_POINT,
+          hook: { name, run: scriptCommand(runner, dir, name) },
+          evidence: `${where} has a \`${name}\` script; check it takes no arguments, or which branch to tear down`,
+        })
       }
     }
   }
@@ -207,17 +201,11 @@ export function suggestHooks(ctx: DetectContext): HookSuggestion[] {
         evidence: `${file} looks like a check; see what arguments it takes (\`{base}\` is the merge base)`,
       })
     } else if (TEARDOWN_FILE.test(base)) {
-      for (const point of TEARDOWN_POINTS) {
-        out.push({
-          point,
-          hook: {
-            name: base,
-            on: "success",
-            run: fileCommand(ctx, file),
-          },
-          evidence: `${file} looks like teardown; see what arguments it takes (\`{branch}\` is the ${point === "finish.after" ? "merged" : "closed"} branch)`,
-        })
-      }
+      out.push({
+        point: TEARDOWN_POINT,
+        hook: { name: base, run: fileCommand(ctx, file) },
+        evidence: `${file} looks like teardown; see what arguments it takes (\`{branch}\` is the branch whose work is over, merged or closed)`,
+      })
     }
   }
 

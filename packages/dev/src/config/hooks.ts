@@ -62,6 +62,12 @@ export type HookPoint = {
   id: string
   /** The flow whose step runs it; none for a general point. */
   flow?: string
+  /**
+   * A general point only some flows run, at a step of their own (the
+   * teardown finish and cancel share): those flows. A hook's `flows` there
+   * narrows it to some of them.
+   */
+  runBy?: string[]
   /** When it runs, for the docs and the config field. */
   when: string
   /** What its commands may touch, for the docs and the config field. */
@@ -121,6 +127,22 @@ export const HOOK_POINTS: HookPoint[] = [
         name: "notify",
         on: "failure",
         run: "./scripts/notify.sh {outcome}",
+      },
+    ],
+  },
+  {
+    id: "hooks.teardown",
+    runBy: ["finish", "cancel"],
+    when: "Whenever finish or cancel winds the branch's work down: after finish merges, when finish finds nothing to land and only cleans up (mode `cleanup`), and when cancel closes. Teardown of what the repo set up for the branch's worktree (a database branch, dev servers, a marker a workspace app reads), written once for both. `on: merged` runs a hook only when the pull request merged, and `flows` or `modes` narrow it further",
+    effects:
+      "Commands may have side effects outside the checkout: that's what teardown is",
+    failure: "report",
+    merged: true,
+    untried: "it tears down what the branch's worktree set up",
+    example: [
+      {
+        name: "db-branch",
+        run: "./scripts/db-branch.sh delete {branch}",
       },
     ],
   },
@@ -353,7 +375,7 @@ export const FLOW_MODES: Record<string, string[]> = {
   cancel: ["default", "force"],
   "create-tickets": ["default", "match"],
   evaluate: ["default"],
-  finish: ["default"],
+  finish: ["default", "cleanup"],
   preview: ["default"],
   prototype: ["default", "design"],
   ready: ["default", "loop", "draft"],
@@ -538,7 +560,7 @@ export function checkHooks(
       issues.push(`${at}.paths must be a list of non-empty globs`)
     }
     // At a general point, `flows` says whose modes `modes` names.
-    let flows: string[] | undefined
+    let flows: string[] | undefined = point?.runBy
     if (entry.flows !== undefined) {
       if (point?.flow) {
         issues.push(
@@ -547,10 +569,12 @@ export function checkHooks(
       } else if (
         !stringList(entry.flows) ||
         !entry.flows.every((flow) =>
-          (HOOK_FLOWS as readonly string[]).includes(flow),
+          (point?.runBy ?? (HOOK_FLOWS as readonly string[])).includes(flow),
         )
       ) {
-        issues.push(`${at}.flows must list flows of ${HOOK_FLOWS.join(", ")}`)
+        issues.push(
+          `${at}.flows must list flows of ${(point?.runBy ?? HOOK_FLOWS).join(", ")}`,
+        )
       } else {
         flows = entry.flows
       }
@@ -576,15 +600,19 @@ export function checkHooks(
       }
     }
     if (entry.on !== undefined) {
-      if (point && !point.after) {
+      if (point && !point.after && !point.merged) {
         issues.push(
           `${at}.on is only for an after point, which knows the outcome`,
+        )
+      } else if (point && !point.after && entry.on !== "merged") {
+        issues.push(
+          `${at}.on can only be merged here: ${where} isn't an after point, so it knows no outcome`,
         )
       } else if (!(HOOK_ON as readonly unknown[]).includes(entry.on)) {
         issues.push(`${at}.on must be ${HOOK_ON.join(", ")}`)
       } else if (entry.on === "merged" && point && !point.merged) {
         issues.push(
-          `${at}.on: merged is only for finish.after and hooks.after, which know whether the pull request merged`,
+          `${at}.on: merged is only for ${mergedPoints()}, which know whether the pull request merged`,
         )
       }
     }
@@ -615,6 +643,16 @@ export function checkHooks(
     }
   }
   return issues
+}
+
+/** The points that know whether the pull request merged, for messages. */
+function mergedPoints(): string {
+  const ids = HOOK_POINTS.filter((point) => point.merged).map(
+    (point) => point.id,
+  )
+  return ids.length > 2
+    ? `${ids.slice(0, -1).join(", ")}, and ${ids.at(-1)}`
+    : ids.join(" and ")
 }
 
 function validRegex(source: string): boolean {

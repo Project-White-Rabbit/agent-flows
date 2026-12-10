@@ -84,7 +84,7 @@ describe("suggestHooks", () => {
     ])
   })
 
-  it("offers teardown scripts after a merge, only on success", () => {
+  it("offers teardown scripts once, at the teardown finish and cancel share", () => {
     const [suggestion] = suggestHooks(
       checkout({
         "pnpm-lock.yaml": "",
@@ -92,8 +92,8 @@ describe("suggestHooks", () => {
       }),
     )
     expect(suggestion).toMatchObject({
-      point: "finish.after",
-      hook: { name: "server-down", on: "success", run: "pnpm run server:down" },
+      point: "hooks.teardown",
+      hook: { name: "server-down", run: "pnpm run server:down" },
     })
   })
 
@@ -109,8 +109,7 @@ describe("suggestHooks", () => {
       ).map((s) => [s.point, s.hook.run]),
     ).toEqual([
       ["ready.before", "bash scripts/check-version-bump.sh"],
-      ["finish.after", "node scripts/server-down.ts"],
-      ["cancel.after", "node scripts/server-down.ts"],
+      ["hooks.teardown", "node scripts/server-down.ts"],
     ])
   })
 

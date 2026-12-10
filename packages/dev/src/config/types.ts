@@ -54,8 +54,8 @@ export type Hook = {
   modes?: string[]
   /**
    * Only at an `after` point: only when the command succeeded, or failed;
-   * `merged` (at `finish.after` and `hooks.after`) when the pull request merged,
-   * whatever came after.
+   * `merged` (at `finish.after`, `hooks.after`, and `hooks.teardown`) when the
+   * pull request merged, whatever came after.
    */
   on?: "success" | "failure" | "merged"
   run?: string

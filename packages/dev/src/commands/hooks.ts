@@ -678,6 +678,11 @@ export function parsePoints(names: string[], flow: string): HookPoint[] {
         `\`${name}\` is ${point.flow}'s point, not ${flow}'s`,
       )
     }
+    if (point.runBy && !point.runBy.includes(flow)) {
+      throw new UsageError(
+        `\`${name}\` runs only in ${point.runBy.join(" and ")}, not ${flow}`,
+      )
+    }
     return point
   })
 }
@@ -844,7 +849,8 @@ const USAGE = `Usage: hooks.ts run <point>... --flow <flow> [flags]
        hooks.ts try <point> --hook '<json>' [flags]
 
   run <point>...  Run the repo's hooks at these points, in order: \`before\`
-      or \`after\` (around every command), or a flow's own (\`ready.before\`,
+      or \`after\` (around every command), \`teardown\` (finish and cancel's
+      shared teardown), or a flow's own (\`ready.before\`,
       \`finish.after\`). Prints JSON: \`status\` (done, agent, stop, or
       running), \`ran\` (each hook's result: passed, fixed, failed, timedOut,
       open, or skipped and why), \`failures\` (at points that report rather

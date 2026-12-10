@@ -38,14 +38,14 @@ Reads only, apart from one `git fetch`, the issue search's files in the worktree
 
 ### Gates
 
-In order. 1 to 3 refuse; 4 and 5 drop one action and carry on; 6 ends a close with nothing to do.
+In order. 1 to 3 refuse; 4 to 6 drop what has nothing to act on and carry on, so the teardown always runs.
 
 1. **The base branch:** `<branch>` is `<base>` or one of `<protected>`, or HEAD is detached: stop, `Refusing to close <branch, or a detached HEAD>.`
 2. **Stacked branches:** `above` is more than 0, or `<children>` isn't empty: stop, `Refusing to close <branch>: <the larger of the two counts> branch(es) are stacked on it (<the children's URLs>). Closing it would leave their pull requests pointing at a deleted branch. Close or restack those first.`
-3. **A merged pull request:** stop, `Pull request <N> merged. cancel is for abandoning work, not finishing it; /<caller>-sync remote closes out its issue.`
-4. **Already closed:** a closed pull request isn't closed again; an issue already done or canceled isn't changed. Note each for the report.
+3. **A merged pull request:** stop, `Pull request <N> merged. cancel is for abandoning work, not finishing it; /<caller>-finish cleans up after a merge (it closes out the issue and runs the teardown).`
+4. **Already closed:** a closed pull request isn't closed again. An issue whose state is already done (completed, in any of the tracker's done states) or canceled isn't changed: moving a done one to canceled would undo finished work, and cancel never does. Read the state from `getIssue`, never from the branch's history. Note each for the report.
 5. **Other work on the issue:** `<otherPrs>` isn't empty (a merged one counts: the issue may hold work that shipped): leave `<issue>` open, and say so.
-6. **Nothing to do:** no open pull request to close, no remote branch, no issue to change, and no `<candidates>`: print `Nothing to close: no open pull request, no remote branch, and no issue to cancel.` and stop. Without them, the repo's teardown still runs: when `cancel.after` has hooks, carry on to run them rather than stopping.
+6. **Nothing to close:** no open pull request to close, no remote branch, no issue to change, and no `<candidates>`: say `Nothing to close: no open pull request, no remote branch, and no issue to cancel. Running the teardown only.` and carry on. The dev server stop and the repo's teardown still run: a worktree with nothing to close can still hold a dev server, a database branch, or a marker.
 
 A close whose only action is deleting an orphaned remote branch is still a close.
 
@@ -63,7 +63,7 @@ Show what will run, then go on without asking, except about a searched issue.
 - `Delete remote branch origin/<branch>`
 - `Cancel issue <ID> ("<title>")`
 - `Stop the dev server /<caller>-server started here`, when one runs
-- `Run the repo's teardown: <the cancel.after hooks' names>`
+- `Run the repo's teardown: <the hooks.teardown and cancel.after hooks' names>`
 
 **Warnings**, below them, the first one first:
 
@@ -94,18 +94,19 @@ Each is independent: one that fails (someone closed the pull request in the mean
 3. **The issue:** for `<issue>` (when the gates left it) its entry's `updateIssue` op with only `<state>` `canceled`; for the issue the person picked, `canceled` or `done` as they said. Leave the title, description, and fields out. Only in an entry at `track`.
 
 4. **Stop the dev server:** `node "$DEV_FLOWS_BASE/src/commands/server.ts" stop`. It stops only a dev server `/<caller>-server` started in this worktree (and any it started for worktrees that are gone, as `reaped`), never one the person started by hand, and stopping none is fine; with the repo's own server manager (`server.up`), it runs the manager's `server.down` for this worktree instead. It runs the repo's `server.stopped` hooks itself. Keep what it prints for the report, with any hook in its `hooks.failures`.
+5. **The repo's teardown:** `node "$DEV_FLOWS_BASE/src/commands/hooks.ts" run teardown --flow cancel --mode <mode> --branch <branch> --pr <N>` (leave `--pr` out with no pull request). It prints JSON with a `status`. `done`: carry on; `failures`, if any, are hooks that failed at a point that reports them rather than stops, so name them in the report. `agent`: a hook handed you `agent.task` (a prompt from the config, or what a check printed when it exited 2). Do it now, under this command's own rules (the same bar as any fix, and nothing they forbid), then run the same command again with `--after <agent.resume>` for the rest (with `agent.recheck`, that first runs the hook's check again, and it fails like any check when the task didn't satisfy it); a task you can't do with confidence is a stop: say so, and ask. With `agent.recheck` `report`, the task is a list of findings: fix each one you can with confidence and leave the rest, which is not a stop; the check runs again, and what it still finds comes back in `open` rather than as a failure. `open`, in any call's output, lists those findings by hook (`name`, `output`): keep each for the report, where it's listed as open under its hook's name. `stop`: a hook failed (after its fix, when it has one): stop this command and show the user `stop.name` and `stop.output` (the full log is at `stop.log`). `running`: a hook was still running when `--max-wait` ran out, and goes on running: run the same command again with `--wait <running.resume>` in place of any `--after`, until the status is another one, relaying `running.name` and how long it has run. When the host limits how long one command runs, add `--max-wait <a bit under that limit, in seconds>` to every `hooks.ts run`. An exit of 2 means bad arguments or an invalid config: relay its message and stop. These are the `hooks.teardown` hooks finish runs too (a database branch, services, a marker the workspace app reads), after the dev server stops so they don't pull a database out from under it. A failure is reported, and the rest still run. The `cancel.after` hooks follow at the end, as the hooks rule says.
 
 Never delete the local branch, switch branches, or touch the working tree: that's the person's, or their workspace app's teardown.
 
 ## 4. Report
 
-The repo's `cancel.after` hooks run just before this, as the hooks rule above says: that's where its own teardown happens (a database branch, dev servers, a closed marker).
+The repo's `cancel.after` hooks run just before this, as the hooks rule above says, after the shared `hooks.teardown` ones the writes ran: between them, that's where its own teardown happens (a database branch, dev servers, a closed marker).
 
 Lead with anything that needs attention: a failed write, a failed teardown hook, commits on the remote branch that were thrown away (`Discarded <remoteAhead> remote-only commit(s) on origin/<branch>.`). Then one line per action, with its outcome:
 
-- **Pull request:** closed, already closed, none, or failed (and why).
+- **Pull request:** closed, already closed, none (skipped), or failed (and why).
 - **Remote branch:** deleted, already gone, none, or failed.
-- **Issue:** canceled or marked done (as a link), already done or canceled, left open (other pull requests attached, or a tracker at `link`), no issue changed (with the candidates' links when the person picked none, or `force` mode skipped the question), or none found.
+- **Issue:** canceled or marked done (as a link), already done or canceled (left as it is), left open (other pull requests attached, or a tracker at `link`), no issue changed (with the candidates' links when the person picked none, or `force` mode skipped the question), or none found.
 - **Dev server:** the dev server `/<caller>-server` had started here, stopped (its `pid` and `command`), with any `reaped` ones; leave the line out when it stopped none.
-- **Teardown:** each `cancel.after` hook and how it went.
+- **Teardown:** each `hooks.teardown` and `cancel.after` hook and how it went; none configured, when neither has any.
 - **Local:** `<branch>` and its working tree are still here; deleting them is the person's call.
