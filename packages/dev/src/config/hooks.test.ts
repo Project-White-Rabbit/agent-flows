@@ -118,7 +118,7 @@ describe("checkHooks", () => {
     ).toEqual([
       "hooks.before[a].flows must list flows of cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
       "hooks.before[b].flows must list flows of cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
-      "hooks.before[c].modes must list modes of finish: default",
+      "hooks.before[c].modes must list modes of finish: default, cleanup",
       "hooks.before[d].flows must list flows of cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
     ])
     expect(check([{ name: "a", run: "x", flows: ["ready"] }]).issues).toEqual([
@@ -145,6 +145,15 @@ describe("checkHooks", () => {
       check([{ name: "a", run: "x", on: "merged" }], "cancel.after").issues,
     ).toEqual([
       "cancel.after[a].on: merged is only for finish.after and hooks.after, which know whether the pull request merged",
+    ])
+    // Nothing merged when finish cleans up, so its point takes outcomes only.
+    expect(
+      check([{ name: "a", run: "x", on: "success" }], "finish.cleanup").issues,
+    ).toEqual([])
+    expect(
+      check([{ name: "a", run: "x", on: "merged" }], "finish.cleanup").issues,
+    ).toEqual([
+      "finish.cleanup[a].on: merged is only for finish.after and hooks.after, which know whether the pull request merged",
     ])
   })
 

@@ -94,6 +94,15 @@ export type HookPoint = {
    * exit 2 is a failure, not a task.
    */
   unattended?: string
+  /**
+   * The point whose hooks run here when the config doesn't set this one (an
+   * empty list counts as set). Their `modes` filter is ignored: it names the
+   * other flow's modes, and this point stands in for all of them (cancel's
+   * `force` is a workspace's teardown script, which is what finish's
+   * cleanup is too). Hooks it borrows still run as this point's, with this
+   * flow and mode in their environment.
+   */
+  fallback?: string
   example: Hook[]
 }
 
@@ -258,6 +267,23 @@ export const HOOK_POINTS: HookPoint[] = [
     ],
   },
   {
+    id: "finish.cleanup",
+    flow: "finish",
+    when: "When finish finds nothing to land (no commits ahead of the base, nothing uncommitted, no open pull request), in place of the merge, just before its report: teardown of what the repo set up for a branch whose work needed no merge (a database branch, dev servers, a marker that it's closed). Finish runs in mode `cleanup` then, and its `finish.after` hooks don't run, since they're written for a merge. Unset, the `cancel.after` hooks run here instead, whatever cancel modes they name; `[]` runs none",
+    effects:
+      "Commands may have side effects outside the checkout: that's what teardown is",
+    failure: "report",
+    after: true,
+    fallback: "cancel.after",
+    example: [
+      {
+        name: "db-branch",
+        on: "success",
+        run: "./scripts/db-branch.sh delete {branch}",
+      },
+    ],
+  },
+  {
     id: "preview.afterOpen",
     flow: "preview",
     when: "Once preview has opened the page, before its report: for getting the person onto it (signing in as a test user, picking an account, setting the state it shows). The config is the team's: a test user every teammate can use, with any secret it needs read from the environment, never one person's own login. `{url}` is the page it opened. A prompt is a task in the browser that opened it, done only when this session can drive that browser; else preview tells the person what it asked",
@@ -353,7 +379,7 @@ export const FLOW_MODES: Record<string, string[]> = {
   cancel: ["default", "force"],
   "create-tickets": ["default", "match"],
   evaluate: ["default"],
-  finish: ["default"],
+  finish: ["default", "cleanup"],
   preview: ["default"],
   prototype: ["default", "design"],
   ready: ["default", "loop", "draft"],

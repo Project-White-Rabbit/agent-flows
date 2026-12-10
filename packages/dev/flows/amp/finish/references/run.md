@@ -2,6 +2,8 @@
 
 This continues the flow you were following: `<caller>`, the arguments, and `$DEV_FLOWS_BASE` mean what they did there.
 
+**Mode:** you were dispatched with a mode (`default` or `cleanup`); which steps apply and where they route below depend on it.
+
 ## 1. Sync
 
 **With `<readyRun>`** from the *Pre-flight* section of [the flow file](../flow.md): run the ready flow (read `$DEV_FLOWS_BASE/flows/amp/ready/flow.md` and follow it, with the same caller, so its commands are `<caller>:<name>` too) with the argument `loop` in place of the sync below: follow it through rather than redoing its steps. It does what the sync would (commits, catches up to the base, pushes, and refreshes the pull request and its issue), and before that the branch's cleanup and checks, then fixes CI with high confidence until it's green. For `stack`, it readies only `<branch>`: 1d already checked the branches below. When it ends on anything but a green pass (a stop, a question it handed back, a timeout, the pass cap, no progress), stop and pass its report on: nothing has merged. A green pass goes on to the merge, which waits on the same commit again and finds it settled. Keep its report's summary (what it fixed and pushed, its passes) for finish's.
