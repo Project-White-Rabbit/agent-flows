@@ -641,7 +641,7 @@ export function checkHooks(
         issues.push(`${at}.${key} is only for a run command`)
       } else if (!nonEmpty(value) || !validRegex(value)) {
         issues.push(`${at}.${key} must be a regular expression`)
-      } else if (key === "testFiles" && !/\((?!\?)/.test(value)) {
+      } else if (key === "testFiles" && captureGroups(value) === 0) {
         issues.push(
           `${at}.testFiles needs a group: its first one is the test files a line names`,
         )
@@ -649,6 +649,15 @@ export function checkHooks(
     }
   }
   return issues
+}
+
+/**
+ * How many capturing groups a valid regex has, read from the regex itself
+ * rather than its text, so `\(`, `[(]`, and `(?:` aren't counted and `(?<name>`
+ * is: an alternative that matches the empty string leaves one slot per group.
+ */
+function captureGroups(pattern: string): number {
+  return (new RegExp(`${pattern}|`).exec("")?.length ?? 1) - 1
 }
 
 /** The regex fields a scan command (`evaluate.scan`) can sort its output by. */

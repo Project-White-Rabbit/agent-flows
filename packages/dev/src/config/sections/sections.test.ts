@@ -386,6 +386,27 @@ describe("merge section", () => {
     ).toEqual([expect.stringContaining("finish.blockingReviewers")])
   })
 
+  it("takes the command finish runs for its gate, only with the gate", () => {
+    const base = { version: 3, repo: { baseBranch: "main" } }
+    expect(
+      checkConfig({
+        ...base,
+        finish: { requireEvaluation: "pass", evaluateWith: "review" },
+      }).issues,
+    ).toEqual([])
+    expect(
+      checkConfig({
+        ...base,
+        finish: { requireEvaluation: "pass", evaluateWith: "/team:review" },
+      }).issues,
+    ).toEqual([expect.stringContaining("finish.evaluateWith")])
+    expect(
+      checkConfig({ ...base, finish: { evaluateWith: "review" } }).issues,
+    ).toEqual([
+      "finish.evaluateWith needs finish.requireEvaluation: set it too, or remove this",
+    ])
+  })
+
   it("takes whether finish runs ready on a branch ready never saw", () => {
     const base = { version: 3, repo: { baseBranch: "main" } }
     expect(

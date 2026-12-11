@@ -35,6 +35,7 @@ describe("{{file:path}}", () => {
       'Run `python3 "{{file:scripts/records.py}}"`, then read {{file:references/replay.md}}.',
     )
     expect(renderMarkdown(flow, TARGETS.claude)).toContain(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell variable in expected output, not a JS template
       'Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/records.py"`, then read ${CLAUDE_PLUGIN_ROOT}/references/replay.md.',
     )
   })

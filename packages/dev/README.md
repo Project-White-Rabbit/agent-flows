@@ -288,6 +288,7 @@ The optional `finish` section, beside `issueOnMerge` and its hooks, sets how str
 - `deployLogLines`: when the deployment fails, the last this many lines of each failed step's log (the source-control `checkLog` op, reading GitHub Actions jobs) lead the report. Unset, the report gives the failed steps and the run's link only.
 - `sync`: `full` (the default) runs the whole sync before the CI wait, catching the branch up to its base and pushing. `remote` refreshes only the pull request and its issue, so finish pushes nothing: unpushed commits stop it, and a branch that's behind or conflicting stops at the host's merge state, for you to run sync (and CI, and any review) first. Use it when a catch-up push inside finish would start a long CI run or move the commit a review recorded.
 - `requireEvaluation`: `pass` or `flag`, the verdict [evaluate's record](#evaluates-record) must hold for the commit that lands. With none recorded for that commit, finish runs `/dev-flows:evaluate record` and gates on its verdict.
+- `evaluateWith`: a front end's own review to run there instead of evaluate (`review` runs `/<plugin>:review`), for a team whose review is its own command. It must record its verdict as evaluate does: `evaluate.ts scope --base <ref>` says what to review (a delta, or `carry` when nothing moved), and `evaluate.ts record --base <ref> --scope <scope> --verdict <pass|flag|stop> --summary-file <file>` records it for the gate.
 
 ### When there's nothing to land
 

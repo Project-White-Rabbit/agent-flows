@@ -52,6 +52,10 @@ The flows marked **own** are your `--exclude` list. Every wrapper then tells the
 
 When the plugin's own commands took a flag under another name than the base flow's (`--claude-review` where ready takes `--review`), keep it with an alias: `--alias ready:--claude-review=--review`. That flow's wrapper writes the old name as the base's before following the flow.
 
+When the plugin's command for a flow had another name (`merge` where the base has `finish`), keep both with `--name merge=finish`: a second wrapper answers `/<plugin>:merge` with the finish flow, beside `/<plugin>:finish`. Ask the person first: the old name only helps a team used to it.
+
+A command the plugin has that no base flow does stays its own, beside the wrappers, under any name that isn't a flow's: `review`, say, next to the base's `evaluate`. When finish should gate on that review rather than on evaluate, set `finish.evaluateWith` to its name in the repo's config (`/<plugin>:configure finish`), and have it record its verdict with `$DEV_FLOWS_BASE/src/commands/evaluate.ts record` (the README's finish section says how).
+
 ## 4. Depend on the base
 
 **Claude Code** installs the base with the front end. In the front end's `.claude-plugin/plugin.json`, add (or extend) `"dependencies": ["dev-flows-base@agent-flows"]`. No version: the front end always gets the latest base.
@@ -69,10 +73,10 @@ When the front end's marketplace isn't `agent-flows`, Claude Code refuses to ins
 Delete the skills the person agreed to replace or drop, then run:
 
 ```sh
-node "$BASE/src/commands/front-end.ts" write --host <host> --plugin <name> --marketplace <marketplace> --dir <front end directory> --exclude <own,flows> [--alias <flow>:--<flag>=--<flow's flag>,...]
+node "$BASE/src/commands/front-end.ts" write --host <host> --plugin <name> --marketplace <marketplace> --dir <front end directory> --exclude <own,flows> [--alias <flow>:--<flag>=--<flow's flag>,...] [--name <command>=<flow>,...]
 ```
 
-(Leave out `--exclude` when every flow goes to the base, and `--alias` when no flag was renamed; `--host` defaults to `claude`.) It prints JSON: `written` and `unchanged` wrappers, `removed` ones it wrote earlier for flows now excluded, `own` flows the plugin answers itself, and `missing` ones nothing answers.
+(Leave out `--exclude` when every flow goes to the base, `--alias` when no flag was renamed, and `--name` when no command was; `--host` defaults to `claude`.) It prints JSON: `written` and `unchanged` wrappers, `removed` ones it wrote earlier for flows now excluded, `own` flows the plugin answers itself, and `missing` ones nothing answers.
 
 - It exits 2 and names the file when a skill or command it didn't write already has a flow's name: that's the plugin's own version of that flow. Go back to step 3 for it; never delete it without the person's yes.
 - A `missing` flow means a base flow will call a command that doesn't exist. Fix it (stop excluding it, or give the plugin that command) before going on.

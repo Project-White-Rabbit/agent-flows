@@ -213,6 +213,80 @@ describe("front-end.ts", () => {
     expect(read("sync")).not.toContain("in the arguments:")
   })
 
+  it("answers a flow under another command name too", () => {
+    const dir = frontEnd({ "commands/review.md": "our review\n" })
+    const result = write(
+      dir,
+      "--name",
+      "merge=finish",
+      "--alias",
+      "finish:--no-gate=--no-ready",
+    )
+    expect(result.status).toBe(0)
+    expect(JSON.parse(result.stdout).written).toContain("merge")
+    const read = (name: string) =>
+      fs.readFileSync(path.join(dir, "skills", name, "SKILL.md"), "utf8")
+    const merge = read("merge")
+    expect(merge).toContain("# /team-dev:merge")
+    expect(merge).toContain(
+      "<!-- Generated: sends /team-dev:merge to the finish flow",
+    )
+    expect(merge).toContain("flows/claude/finish/flow.md")
+    expect(merge).toContain(
+      "`/team-dev:merge` is this plugin's other name for `/team-dev:finish`",
+    )
+    expect(merge).toContain("write `--no-gate` as `--no-ready`")
+    expect(merge).not.toContain("# /team-dev:finish")
+    expect(read("finish")).toContain("# /team-dev:finish")
+    expect(read("finish")).not.toContain("other name")
+    // Its own review is left alone, and a name dropped later is removed.
+    expect(
+      fs.readFileSync(path.join(dir, "commands", "review.md"), "utf8"),
+    ).toBe("our review\n")
+    const again = JSON.parse(write(dir).stdout)
+    expect(again.removed).toEqual([
+      path.join(dir, "skills", "merge", "SKILL.md"),
+    ])
+  })
+
+  it("writes another command name in each host's form", () => {
+    for (const [host, skill, heading, name] of [
+      ["cursor", "team-dev-merge", "# /team-dev-merge", "name: team-dev-merge"],
+      ["codex", "merge", "# $team-dev:merge", "name: merge"],
+      ["amp", "merge", "# team-dev:merge", "name: merge"],
+    ] as const) {
+      const dir = frontEnd()
+      expect(write(dir, "--host", host, "--name", "merge=finish").status).toBe(
+        0,
+      )
+      const merge = fs.readFileSync(
+        path.join(dir, "skills", skill, "SKILL.md"),
+        "utf8",
+      )
+      expect(merge, host).toContain(heading)
+      expect(merge, host).toContain(`${name}\n`)
+      expect(merge, host).toContain(`flows/${host}/finish/flow.md`)
+      expect(merge, host).not.toContain("__FRONT_END")
+    }
+  })
+
+  it("rejects another command name that clashes", () => {
+    const dir = frontEnd({ "commands/merge.md": "our merge\n" })
+    expect(write(dir, "--name", "merge").stderr).toContain("--name takes")
+    expect(write(dir, "--name", "land=nope").stderr).toContain(
+      "--name land=nope names a flow with no wrapper",
+    )
+    expect(write(dir, "--name", "sync=finish").stderr).toContain(
+      "sync is a base flow's own name",
+    )
+    expect(write(dir, "--name", "merge=finish").stderr).toContain(
+      "commands/merge.md is the front end's own merge",
+    )
+    expect(write(dir, "--name", "land=finish,land=sync").stderr).toContain(
+      "--name gives land twice",
+    )
+  })
+
   it("rejects an alias it can't read or for a flow with no wrapper", () => {
     const dir = frontEnd({ "skills/ready/SKILL.md": "ours\n" })
     expect(

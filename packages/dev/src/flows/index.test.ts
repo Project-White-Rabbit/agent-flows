@@ -820,6 +820,15 @@ describe("dev flows", () => {
     )
     expect(run).toContain("Then run `gate` again, once")
     expect(run).toContain("`stop` otherwise (a `stop` verdict)")
+    expect(run).toContain(
+      "get finish.evaluateWith --optional`: `<evaluateWith>`, the command that evaluates for this gate",
+    )
+    expect(run).toContain(
+      "With any other `<evaluateWith>`, run `/<caller>:<evaluateWith>` instead, the front end's own review",
+    )
+    expect(run).toContain(
+      "re-run /<caller>:<evaluateWith> and /<caller>:finish.",
+    )
     expect(run).not.toContain("Run /<caller>:evaluate on <branch>")
   })
 
