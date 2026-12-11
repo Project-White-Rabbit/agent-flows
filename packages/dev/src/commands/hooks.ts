@@ -120,6 +120,12 @@ export type HookReport = {
    * to list as open. They don't stop the command.
    */
   open?: { point: string; name: string; output: string; log: string }[]
+  /**
+   * Points the config doesn't set that ran another point's hooks in their
+   * place (`finish.cleanup` runs `cancel.after`'s), for the report to say
+   * whose hooks they were.
+   */
+  borrowed?: { point: string; from: string }[]
 }
 
 export type HookRequest = {
@@ -403,7 +409,18 @@ export function runHooks(
   const resumeAt = request.wait ?? request.after
   let resuming = resumeAt !== undefined
   for (const point of request.points) {
-    const list = getAt(config, point.id)
+    let list = getAt(config, point.id)
+    const fallback = point.fallback
+    const borrowing = list === undefined && fallback !== undefined
+    if (borrowing) {
+      list = getAt(config, fallback)
+      if (Array.isArray(list) && list.length > 0) {
+        report.borrowed = [
+          ...(report.borrowed ?? []),
+          { point: pointName(point), from: fallback },
+        ]
+      }
+    }
     for (const hook of Array.isArray(list) ? (list as Hook[]) : []) {
       const marker = `${pointName(point)}/${hook.name}`
       let first: Stage = "run"
@@ -421,7 +438,12 @@ export function runHooks(
         }
       }
       const at = { point: pointName(point), name: hook.name }
-      const reason = skipReason(hook, filters)
+      // A borrowed hook's `modes` name the other flow's modes, and this point
+      // stands in for every one of them.
+      const reason = skipReason(
+        borrowing ? { ...hook, modes: undefined } : hook,
+        filters,
+      )
       if (reason) {
         report.ran.push({ ...at, result: "skipped", reason })
         continue
@@ -853,8 +875,10 @@ const USAGE = `Usage: hooks.ts run <point>... --flow <flow> [flags]
       it's done, which first runs a \`recheck\` hook's command again),
       \`open\` (what a \`recheck: "report"\` hook's command still printed
       then: findings left open, for the report, not a stop),
-      \`stop\` (the hook that failed), and \`running\` (a hook still running
-      at --max-wait; run again with --wait <its resume>).
+      \`stop\` (the hook that failed), \`running\` (a hook still running
+      at --max-wait; run again with --wait <its resume>), and \`borrowed\`
+      (a point the config doesn't set that ran another's hooks in its
+      place: finish.cleanup runs cancel.after's).
 
   try <point>     Try one hook that isn't configured yet, given as JSON, at
       a point before the work (not an after point: those can have side
