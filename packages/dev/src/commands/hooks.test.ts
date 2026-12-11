@@ -10,6 +10,7 @@ import {
   type HookRequest,
   parsePoints,
   runHooks,
+  scanOutput,
   tryHook,
 } from "./hooks.ts"
 
@@ -746,6 +747,54 @@ describe("findings", () => {
     expect(report.findings?.map((f) => [f.name, f.output])).toEqual([
       ["scan", "FINDING: a\n  CHECK: b\nUNTESTED: c"],
     ])
+  })
+
+  it("sorts a scan's stop findings, guidance, and test files apart", () => {
+    const root = repo()
+    const report = runHooks(
+      root,
+      config({
+        evaluate: {
+          scan: [
+            {
+              name: "scan",
+              run: `printf 'FINDING: STOP|19|utils.py|new utils module\\nFINDING: FLAG|7|views.py|broad except\\nSECTIONS: 3 19\\nCOVERED: agnets/tests/test_a.py, agnets/tests/test_b.py\\nCOUNTS: 2\\n'`,
+              findings: "^FINDING:",
+              stopFindings: "^FINDING: STOP\\|",
+              guidance: "^(SECTIONS|SUBAGENTS):",
+              testFiles: "^COVERED: (.*)$",
+            },
+          ],
+        },
+      }),
+      request(["evaluate.scan"], "evaluate"),
+    )
+    expect(report.findings).toEqual([
+      {
+        point: "evaluate.scan",
+        name: "scan",
+        output:
+          "FINDING: STOP|19|utils.py|new utils module\nFINDING: FLAG|7|views.py|broad except",
+        log: expect.any(String),
+        stops: ["FINDING: STOP|19|utils.py|new utils module"],
+        guidance: "SECTIONS: 3 19",
+        tests: ["agnets/tests/test_a.py", "agnets/tests/test_b.py"],
+      },
+    ])
+  })
+
+  it("keeps a stop line the findings regex doesn't match", () => {
+    expect(
+      scanOutput("STOP utils.py\nFINDING: a\nnoise", {
+        findings: "^FINDING:",
+        stopFindings: "^STOP ",
+      }),
+    ).toEqual({
+      output: "STOP utils.py\nFINDING: a",
+      stops: ["STOP utils.py"],
+      guidance: [],
+      tests: [],
+    })
   })
 
   it("stops on a scan that exits 2, since a scan only reads", () => {

@@ -488,7 +488,39 @@ describe("dev flows", () => {
       files.find((f) => f.path === "flows/claude/sync/references/local.md")
         ?.content ?? ""
     expect(local).toContain(
-      "with no attribution beyond what those instructions require",
+      "with no attribution beyond what those instructions require (none at all with `<attribution>` `none`)",
+    )
+  })
+
+  it("writes no attribution at all when repo.attribution is none, in sync and ready", () => {
+    const read = (path: string) =>
+      files.find((f) => f.path === path)?.content ?? ""
+    const main = read("flows/claude/sync/flow.md")
+    expect(main).toContain("repo.attribution --optional")
+    expect(main).toContain(
+      "The exception is `<attribution>` `none` (`repo.attribution`)",
+    )
+    const ready = files
+      .filter((f) => f.path.startsWith("flows/claude/ready/"))
+      .map((f) => f.content)
+      .join("\n")
+    expect(ready).toContain("get repo.attribution --optional` prints `none`")
+  })
+
+  it("links a not-found ref with linkNotFound, and drops the before-and-after when asked", () => {
+    const main =
+      files.find((f) => f.path === "flows/claude/sync/flow.md")?.content ?? ""
+    expect(main).toContain(
+      "get sync.requireBase sync.linkUnverified sync.linkNotFound sync.beforeAfter repo.attribution --optional",
+    )
+    expect(main).toContain(
+      "with `<linkNotFound>`, one that says it's missing counts too",
+    )
+    const remote =
+      files.find((f) => f.path === "flows/claude/sync/references/remote.md")
+        ?.content ?? ""
+    expect(remote).toContain(
+      "- **Before and after:** skip it when `<beforeAfter>` is false.",
     )
   })
 
@@ -687,12 +719,34 @@ describe("dev flows", () => {
 
     it("reads the new settings, and fetches the base only when asked", () => {
       expect(run).toContain(
-        "get evaluate.record evaluate.scope evaluate.reviewer evaluate.stopOn evaluate.instructions evaluate.tests evaluate.fetch --optional",
+        "get evaluate.record evaluate.scope evaluate.reviewer evaluate.stopOn evaluate.instructions evaluate.enforceInstructions evaluate.reportSections evaluate.tests evaluate.fetch --optional",
       )
       expect(run).toContain(
         "with `<fetch>` true, first `git fetch origin <base>`",
       )
       expect(run).toContain("Without `<fetch>`, don't fetch")
+    })
+
+    it("lets the repo's rules count as risks, and adds the repo's report sections", () => {
+      expect(run).toContain(
+        "10. **Repo rules.** Only with `<enforceInstructions>` true",
+      )
+      expect(run).toContain(
+        "`<enforceInstructions>` (`null` reads as false, and so does any value with no `<instructions>`)",
+      )
+      expect(run).toContain(
+        "<each of <report sections>, under its heading, as its text asks; omit when there are none>",
+      )
+      expect(run).toContain("`<report sections>` verbatim")
+    })
+
+    it("sorts the scan's stop findings, guidance, and tests", () => {
+      expect(run).toContain("keep them as `<scan stops>`")
+      expect(run).toContain("keep it as `<scan guidance>` and follow it")
+      expect(run).toContain("and `<scan tests>` that exist")
+      expect(run).toContain(
+        "whose first word is `STOP` or that's in `<scan stops>`, as",
+      )
     })
 
     it("takes full and record arguments, and passes --full to scope", () => {
@@ -818,6 +872,9 @@ describe("dev flows", () => {
     expect(run).toContain("--timeout <ciTimeout × 60> --required-only")
     expect(run).not.toContain("--timeout 1800")
     expect(run).toContain("ready.requireChecks needs one to")
+    expect(run).toContain(
+      "With `<ciTimeout>` 0, don't wait: run that `ci wait` once with `--max-wait 1`",
+    )
     expect(run).toContain(
       "**Skip when `<unresolvedThreads>` is `allow` and `<blockingReviewers>` is empty.**",
     )

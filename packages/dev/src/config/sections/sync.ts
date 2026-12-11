@@ -156,6 +156,21 @@ export const sync: SectionSpec = {
       example: true,
     },
     {
+      key: "linkNotFound",
+      type: "boolean",
+      description:
+        "With `linkUnverified`, also link a ref whose issue the tracker at `link` says doesn't exist (default false), for a tracker this machine reads in another workspace than the one the ref is in, where every lookup answers not found. Marked unverified in the report, as for `linkUnverified`",
+      example: true,
+      needs: "linkUnverified",
+    },
+    {
+      key: "beforeAfter",
+      type: "boolean",
+      description:
+        "Write a **Before** and **After** of the behavior a change alters in the PR's summary (default true); false leaves it out, for a team whose PRs don't carry one",
+      example: false,
+    },
+    {
       key: "requireBase",
       type: "boolean",
       description:
@@ -191,7 +206,7 @@ export const sync: SectionSpec = {
     },
   ],
   lookup:
-    "Leave it out for sync's own format. A team that also runs bitfab-dev's sync uses its format, so the two don't duplicate each other's lines. A team moving from another sync tool sets `adoptState` and `adoptHeader` to that tool's state file and PR header, and the format fields to what it wrote, so sync takes its branches over without a second copy of each line. Set `catchUp: rebase` when the team keeps branch history linear (bitfab-dev's sync rebases), `commitBodies` when the repo's commit messages carry verification notes, `requireBase` when the host's default branch isn't the base (a pull request opened by hand would target it), and `linkUnverified` when the issue tracker is linked only and its issues may be out of reach",
+    "Leave it out for sync's own format. A team that also runs bitfab-dev's sync uses its format, so the two don't duplicate each other's lines. A team moving from another sync tool sets `adoptState` and `adoptHeader` to that tool's state file and PR header, and the format fields to what it wrote, so sync takes its branches over without a second copy of each line. Set `catchUp: rebase` when the team keeps branch history linear (bitfab-dev's sync rebases), `commitBodies` when the repo's commit messages carry verification notes, `requireBase` when the host's default branch isn't the base (a pull request opened by hand would target it), `linkUnverified` when the issue tracker is linked only and its issues may be out of reach (with `linkNotFound` when this machine's tracker answers for another workspace), and `beforeAfter: false` when the team's PRs don't describe behavior as a before and after",
   detect(ctx) {
     const evidence: string[] = []
     if (

@@ -197,6 +197,42 @@ describe("checkHooks", () => {
     ])
   })
 
+  it("takes stopFindings, guidance, and testFiles regexes only on a scan command", () => {
+    expect(
+      check(
+        [
+          {
+            name: "a",
+            run: "x",
+            stopFindings: "^STOP",
+            guidance: "^SECTIONS:",
+            testFiles: "^COVERED: (.*)",
+          },
+        ],
+        "evaluate.scan",
+      ).issues,
+    ).toEqual([])
+    expect(
+      check(
+        [
+          { name: "a", run: "x", stopFindings: "[" },
+          { name: "b", run: "x", testFiles: "^COVERED:" },
+          { name: "c", prompt: "x", guidance: "^S" },
+        ],
+        "evaluate.scan",
+      ).issues,
+    ).toEqual([
+      "evaluate.scan[a].stopFindings must be a regular expression",
+      "evaluate.scan[b].testFiles needs a group: its first one is the test files a line names",
+      "evaluate.scan[c].guidance is only for a run command",
+    ])
+    expect(check([{ name: "a", run: "x", stopFindings: "^S" }]).issues).toEqual(
+      [
+        "ready.before[a].stopFindings is only for a point whose output is findings (evaluate.scan)",
+      ],
+    )
+  })
+
   it("takes only commands at the server's points, which run with no agent", () => {
     expect(
       check(

@@ -364,19 +364,22 @@ describe("merge section", () => {
         },
       }).issues,
     ).toEqual([])
+    expect(checkConfig({ ...base, finish: { ciTimeout: 0 } }).issues).toEqual(
+      [],
+    )
     expect(
       checkConfig({
         ...base,
         finish: {
           blockingReviewers: ["github advanced security"],
           requireClean: "yes",
-          ciTimeout: 0,
+          ciTimeout: -1,
         },
       }).issues,
     ).toEqual([
       "finish.blockingReviewers must list logins (`github-advanced-security`, `claude[bot]`)",
       "finish.requireClean must be true or false",
-      "finish.ciTimeout must be a number greater than 0",
+      "finish.ciTimeout must be a number, 0 or more",
     ])
     expect(
       checkConfig({ ...base, finish: { blockingReviewers: "codeql" } }).issues,

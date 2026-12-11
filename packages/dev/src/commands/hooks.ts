@@ -111,9 +111,12 @@ export type HookReport = {
    * At a point whose commands print findings (`evaluate.scan`): what each
    * passing command printed (only the lines its `findings` regex matches,
    * when it has one), for the agent to weigh. Long output is cut to its first
-   * lines; the rest stays in `log`.
+   * lines; the rest stays in `log`. `stops` are the lines its `stopFindings` regex
+   * matched (each also in `output`), `guidance` the lines its `guidance` regex
+   * matched (kept out of `output`), and `tests` the files its `testFiles` regex
+   * named (their lines kept out of `output`); each only when there are some.
    */
-  findings?: { point: string; name: string; output: string; log: string }[]
+  findings?: ScanFindings[]
   /**
    * What a `recheck: "report"` hook's check still printed after the agent's
    * task (it exited 2 again): findings the agent left, for the flow's report
@@ -341,17 +344,65 @@ function head(text: string): string {
     : text
 }
 
-/** What a findings command printed for the reviewer: the lines its `findings` regex matches, else all. */
-function findingsOutput(stdout: string, filter: string | undefined): string {
-  const printed = stdout.trim()
-  if (!filter) {
-    return printed
+/** What one scan command printed, sorted for the reviewer. */
+export type ScanFindings = {
+  point: string
+  name: string
+  output: string
+  log: string
+  stops?: string[]
+  guidance?: string
+  tests?: string[]
+}
+
+/**
+ * What a findings command printed, sorted by its patterns: `testFiles` lines name
+ * test files, `guidance` lines steer the review, and the rest are findings,
+ * kept when its `findings` regex matches them (all of them without one) or
+ * its `stopFindings` regex does. Each pattern is tried in that order, and a line
+ * counts once.
+ */
+export function scanOutput(
+  stdout: string,
+  hook: Pick<Hook, "findings" | "stopFindings" | "guidance" | "testFiles">,
+): { output: string; stops: string[]; guidance: string[]; tests: string[] } {
+  const keep = hook.findings ? new RegExp(hook.findings) : undefined
+  const stop = hook.stopFindings ? new RegExp(hook.stopFindings) : undefined
+  const guide = hook.guidance ? new RegExp(hook.guidance) : undefined
+  const test = hook.testFiles ? new RegExp(hook.testFiles) : undefined
+  const output: string[] = []
+  const stops: string[] = []
+  const guidance: string[] = []
+  const tests: string[] = []
+  for (const line of stdout.trim().split("\n")) {
+    if (line.trim() === "") {
+      if (!keep) {
+        output.push(line)
+      }
+      continue
+    }
+    const named = test?.exec(line)
+    if (named) {
+      for (const file of (named[1] ?? "").split(/[\s,]+/)) {
+        if (file !== "" && !tests.includes(file)) {
+          tests.push(file)
+        }
+      }
+      continue
+    }
+    if (guide?.test(line)) {
+      guidance.push(line)
+      continue
+    }
+    const isStop = stop?.test(line) ?? false
+    if (isStop) {
+      stops.push(line)
+    }
+    if (isStop || !keep || keep.test(line)) {
+      output.push(line)
+    }
   }
-  const pattern = new RegExp(filter)
-  return printed
-    .split("\n")
-    .filter((line) => pattern.test(line))
-    .join("\n")
+  return { output: output.join("\n").trim(), stops, guidance, tests }
 }
 
 function tail(text: string): string {
@@ -582,10 +633,25 @@ export function runHooks(
           seconds,
           log,
         })
-        const printed = findingsOutput(result.stdout, hook.findings)
-        if (point.findings && printed !== "") {
-          report.findings ??= []
-          report.findings.push({ ...at, output: head(printed), log })
+        if (point.findings) {
+          const sorted = scanOutput(result.stdout, hook)
+          if (
+            sorted.output !== "" ||
+            sorted.guidance.length > 0 ||
+            sorted.tests.length > 0
+          ) {
+            report.findings ??= []
+            report.findings.push({
+              ...at,
+              output: head(sorted.output),
+              log,
+              ...(sorted.stops.length > 0 ? { stops: sorted.stops } : {}),
+              ...(sorted.guidance.length > 0
+                ? { guidance: head(sorted.guidance.join("\n")) }
+                : {}),
+              ...(sorted.tests.length > 0 ? { tests: sorted.tests } : {}),
+            })
+          }
         }
         continue
       }

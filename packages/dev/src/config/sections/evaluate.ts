@@ -65,6 +65,21 @@ export const evaluate: SectionSpec = {
       pattern: REPO_FILE,
     },
     {
+      key: "enforceInstructions",
+      type: "boolean",
+      description:
+        "With `instructions`, the rules they state count as risks even when they're conventions or layer rules, which evaluate's shippability lens otherwise leaves to CI (default false). A broken rule is graded by what the rubric says it is (its `STOP` a high risk), under a Repo rules category, and can raise the verdict like any risk",
+      example: true,
+      needs: "instructions",
+    },
+    {
+      key: "reportSections",
+      description:
+        "A repo-relative file naming sections to add to the report, each a `## <heading>` with what it holds below it (a diagram of the change, a block per finding, a verification plan). They come after the risks, before the verdict, filled as each asks; the header, What it does, Risks, and Verdict keep their format, and so does the recorded summary",
+      example: ".agent-flows/review-report.md",
+      pattern: REPO_FILE,
+    },
+    {
       key: "tests",
       description:
         "Command that runs the tests relevant to the change before the judging, from the repo root; `{tests}` is the test files evaluate picks (shell-quoted), and with none it doesn't run. `{base}` and `{files}` as for `ready.fix`. Its output goes to a log in the git dir; the judge gets whether it passed and the log's path, and a failure is a finding, never the verdict by itself. Like a scan, it may write only the caches and build output a test runner keeps",
@@ -84,5 +99,5 @@ export const evaluate: SectionSpec = {
     hookField("evaluate.scan"),
   ],
   lookup:
-    "Leave it out for evaluate's read-only review, a recommendation only. Set `record` when finish should gate on a verdict (with `finish.requireEvaluation`), `scope` to `delta` when branches are reviewed several times and a review of what moved is enough, `reviewer` to `subagent` when the session that wrote the code shouldn't grade it, `stopOn` to `high` when no HIGH risk should merge without the work changing, `instructions` for a review rubric the repo already keeps, `tests` for the command that runs the tests a change touches (often the same as `ready.tests`), `fetch` when the local copy of the base is often stale, and `scan` for a script the repo already runs over a diff against its own rules",
+    "Leave it out for evaluate's read-only review, a recommendation only. Set `record` when finish should gate on a verdict (with `finish.requireEvaluation`), `scope` to `delta` when branches are reviewed several times and a review of what moved is enough, `reviewer` to `subagent` when the session that wrote the code shouldn't grade it, `stopOn` to `high` when no HIGH risk should merge without the work changing, `instructions` for a review rubric the repo already keeps (with `enforceInstructions` when its rules are conventions the review should enforce), `reportSections` for sections the team's reviews always have, `tests` for the command that runs the tests a change touches (often the same as `ready.tests`), `fetch` when the local copy of the base is often stale, and `scan` for a script the repo already runs over a diff against its own rules",
 }

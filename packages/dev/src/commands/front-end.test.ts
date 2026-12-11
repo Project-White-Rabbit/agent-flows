@@ -3,7 +3,9 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
+import { renderFrontEnd } from "../flows/front-end.ts"
 import {
+  DEV_FLOWS,
   DEV_FLOWS_FRONT_ENDS,
   renderDevFlowsFrontEnd,
   renderFrontEndTemplates,
@@ -149,6 +151,76 @@ describe("front-end.ts", () => {
     expect(
       fs.readFileSync(path.join(dir, "skills", "sync", "SKILL.md"), "utf8"),
     ).toBe("our own sync\n")
+  })
+
+  it("sends every wrapper's flows to the front end's own version of an excluded flow", () => {
+    const dir = frontEnd({ "skills/evaluate/SKILL.md": "our own review\n" })
+    expect(write(dir, "--exclude", "evaluate").status).toBe(0)
+    for (const flow of ["finish", "sync"]) {
+      const wrapper = fs.readFileSync(
+        path.join(dir, "skills", flow, "SKILL.md"),
+        "utf8",
+      )
+      expect(wrapper, flow).toContain(
+        "This plugin answers `/team-dev:evaluate` itself",
+      )
+      expect(wrapper, flow).not.toContain("__FRONT_END_NOTES__")
+    }
+  })
+
+  it("matches what the build renders for a front end with own flows and aliases", () => {
+    const dir = frontEnd({ "skills/evaluate/SKILL.md": "ours\n" })
+    const aliases = [{ flow: "ready", from: "--claude-review", to: "--review" }]
+    const plan = planFrontEnd(templates, {
+      plugin: "team-dev",
+      marketplace: "team",
+      dir,
+      exclude: ["evaluate"],
+      aliases,
+    })
+    const rendered = renderFrontEnd({
+      plugin: "team-dev",
+      marketplace: "team",
+      flows: DEV_FLOWS,
+      exclude: ["evaluate"],
+      aliases,
+      generatedNotice: "",
+    })
+    for (const entry of plan.write) {
+      const built = rendered.find((file) => file.flowId === entry.flow)
+      // The template's notice names the flow; the rendered one is blank here.
+      expect(
+        entry.content.replace(/^<!-- Generated: .*$/m, ""),
+        entry.flow,
+      ).toBe(built?.content)
+    }
+  })
+
+  it("renames a front end's flags only in that flow's wrapper", () => {
+    const dir = frontEnd()
+    const result = write(
+      dir,
+      "--alias",
+      "ready:--claude-review=--review,finish:--no-gate=--no-ready",
+    )
+    expect(result.status).toBe(0)
+    const read = (flow: string) =>
+      fs.readFileSync(path.join(dir, "skills", flow, "SKILL.md"), "utf8")
+    expect(read("ready")).toContain(
+      "write `--claude-review` as `--review` in the arguments",
+    )
+    expect(read("finish")).toContain("write `--no-gate` as `--no-ready`")
+    expect(read("sync")).not.toContain("in the arguments:")
+  })
+
+  it("rejects an alias it can't read or for a flow with no wrapper", () => {
+    const dir = frontEnd({ "skills/ready/SKILL.md": "ours\n" })
+    expect(
+      write(dir, "--alias", "ready:claude-review=review").stderr,
+    ).toContain("--alias takes")
+    expect(
+      write(dir, "--exclude", "ready", "--alias", "ready:--a=--b").stderr,
+    ).toContain("--alias names a flow with no wrapper: ready")
   })
 
   it("refuses to overwrite a skill it didn't write", () => {

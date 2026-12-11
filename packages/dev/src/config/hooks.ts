@@ -602,20 +602,36 @@ export function checkHooks(
         )
       }
     }
-    if (entry.findings !== undefined) {
+    for (const key of SCAN_PATTERNS) {
+      const value = entry[key]
+      if (value === undefined) {
+        continue
+      }
       if (point && !point.findings) {
         issues.push(
-          `${at}.findings is only for a point whose output is findings (evaluate.scan)`,
+          `${at}.${key} is only for a point whose output is findings (evaluate.scan)`,
         )
       } else if (entry.run === undefined) {
-        issues.push(`${at}.findings is only for a run command`)
-      } else if (!nonEmpty(entry.findings) || !validRegex(entry.findings)) {
-        issues.push(`${at}.findings must be a regular expression`)
+        issues.push(`${at}.${key} is only for a run command`)
+      } else if (!nonEmpty(value) || !validRegex(value)) {
+        issues.push(`${at}.${key} must be a regular expression`)
+      } else if (key === "testFiles" && !/\((?!\?)/.test(value)) {
+        issues.push(
+          `${at}.testFiles needs a group: its first one is the test files a line names`,
+        )
       }
     }
   }
   return issues
 }
+
+/** The regex fields a scan command (`evaluate.scan`) can sort its output by. */
+const SCAN_PATTERNS = [
+  "findings",
+  "stopFindings",
+  "guidance",
+  "testFiles",
+] as const
 
 function validRegex(source: string): boolean {
   try {
