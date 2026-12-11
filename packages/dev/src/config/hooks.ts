@@ -62,12 +62,6 @@ export type HookPoint = {
   id: string
   /** The flow whose step runs it; none for a general point. */
   flow?: string
-  /**
-   * A general point only some flows run, at a step of their own (the
-   * teardown finish and cancel share): those flows. A hook's `flows` there
-   * narrows it to some of them.
-   */
-  runBy?: string[]
   /** When it runs, for the docs and the config field. */
   when: string
   /** What its commands may touch, for the docs and the config field. */
@@ -100,6 +94,15 @@ export type HookPoint = {
    * exit 2 is a failure, not a task.
    */
   unattended?: string
+  /**
+   * The point whose hooks run here when the config doesn't set this one (an
+   * empty list counts as set). Their `modes` filter is ignored: it names the
+   * other flow's modes, and this point stands in for all of them (cancel's
+   * `force` is a workspace's teardown script, which is what finish's
+   * cleanup is too). Hooks it borrows still run as this point's, with this
+   * flow and mode in their environment.
+   */
+  fallback?: string
   example: Hook[]
 }
 
@@ -127,22 +130,6 @@ export const HOOK_POINTS: HookPoint[] = [
         name: "notify",
         on: "failure",
         run: "./scripts/notify.sh {outcome}",
-      },
-    ],
-  },
-  {
-    id: "hooks.teardown",
-    runBy: ["finish", "cancel"],
-    when: "Whenever finish or cancel winds the branch's work down: after finish merges, when finish finds nothing to land and only cleans up (mode `cleanup`), and when cancel closes. Teardown of what the repo set up for the branch's worktree (a database branch, dev servers, a marker a workspace app reads), written once for both. `on: merged` runs a hook only when the pull request merged, and `flows` or `modes` narrow it further",
-    effects:
-      "Commands may have side effects outside the checkout: that's what teardown is",
-    failure: "report",
-    merged: true,
-    untried: "it tears down what the branch's worktree set up",
-    example: [
-      {
-        name: "db-branch",
-        run: "./scripts/db-branch.sh delete {branch}",
       },
     ],
   },
@@ -276,6 +263,23 @@ export const HOOK_POINTS: HookPoint[] = [
         name: "server-down",
         on: "merged",
         run: "./scripts/dev-server.sh down {branch}",
+      },
+    ],
+  },
+  {
+    id: "finish.cleanup",
+    flow: "finish",
+    when: "When finish finds nothing to land (no commits ahead of the base, nothing uncommitted, no open pull request), in place of the merge, just before its report: teardown of what the repo set up for a branch whose work needed no merge (a database branch, dev servers, a marker that it's closed). Finish runs in mode `cleanup` then, and its `finish.after` hooks don't run, since they're written for a merge. Unset, the `cancel.after` hooks run here instead, whatever cancel modes they name; `[]` runs none",
+    effects:
+      "Commands may have side effects outside the checkout: that's what teardown is",
+    failure: "report",
+    after: true,
+    fallback: "cancel.after",
+    example: [
+      {
+        name: "db-branch",
+        on: "success",
+        run: "./scripts/db-branch.sh delete {branch}",
       },
     ],
   },
@@ -560,7 +564,7 @@ export function checkHooks(
       issues.push(`${at}.paths must be a list of non-empty globs`)
     }
     // At a general point, `flows` says whose modes `modes` names.
-    let flows: string[] | undefined = point?.runBy
+    let flows: string[] | undefined
     if (entry.flows !== undefined) {
       if (point?.flow) {
         issues.push(
@@ -569,12 +573,10 @@ export function checkHooks(
       } else if (
         !stringList(entry.flows) ||
         !entry.flows.every((flow) =>
-          (point?.runBy ?? (HOOK_FLOWS as readonly string[])).includes(flow),
+          (HOOK_FLOWS as readonly string[]).includes(flow),
         )
       ) {
-        issues.push(
-          `${at}.flows must list flows of ${(point?.runBy ?? HOOK_FLOWS).join(", ")}`,
-        )
+        issues.push(`${at}.flows must list flows of ${HOOK_FLOWS.join(", ")}`)
       } else {
         flows = entry.flows
       }
@@ -600,19 +602,15 @@ export function checkHooks(
       }
     }
     if (entry.on !== undefined) {
-      if (point && !point.after && !point.merged) {
+      if (point && !point.after) {
         issues.push(
           `${at}.on is only for an after point, which knows the outcome`,
-        )
-      } else if (point && !point.after && entry.on !== "merged") {
-        issues.push(
-          `${at}.on can only be merged here: ${where} isn't an after point, so it knows no outcome`,
         )
       } else if (!(HOOK_ON as readonly unknown[]).includes(entry.on)) {
         issues.push(`${at}.on must be ${HOOK_ON.join(", ")}`)
       } else if (entry.on === "merged" && point && !point.merged) {
         issues.push(
-          `${at}.on: merged is only for ${mergedPoints()}, which know whether the pull request merged`,
+          `${at}.on: merged is only for finish.after and hooks.after, which know whether the pull request merged`,
         )
       }
     }
@@ -643,16 +641,6 @@ export function checkHooks(
     }
   }
   return issues
-}
-
-/** The points that know whether the pull request merged, for messages. */
-function mergedPoints(): string {
-  const ids = HOOK_POINTS.filter((point) => point.merged).map(
-    (point) => point.id,
-  )
-  return ids.length > 2
-    ? `${ids.slice(0, -1).join(", ")}, and ${ids.at(-1)}`
-    : ids.join(" and ")
 }
 
 function validRegex(source: string): boolean {

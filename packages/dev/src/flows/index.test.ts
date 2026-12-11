@@ -85,6 +85,7 @@ describe("dev flows", () => {
       "flows/claude/evaluate/references/run.md",
       "flows/claude/finish/flow.md",
       "flows/claude/finish/references/run.md",
+      "flows/claude/finish/references/cleanup.md",
       "flows/claude/preview/flow.md",
       "flows/claude/prototype/flow.md",
       "flows/claude/ready/flow.md",
@@ -426,74 +427,6 @@ describe("dev flows", () => {
     expect(run).toContain(
       "`--leave-issue` when `<issueOnMerge>` is `tracker` or `leave`",
     )
-  })
-
-  it("only cleans up in finish when there's nothing to land, never throwing work away", () => {
-    const main =
-      files.find((f) => f.path === "flows/claude/finish/flow.md")?.content ?? ""
-    const run =
-      files.find((f) => f.path === "flows/claude/finish/references/run.md")
-        ?.content ?? ""
-    expect(wrapper("finish")).toContain(
-      "nothing to land (no commits beyond the base, a clean tree, no open pull request), it only cleans up",
-    )
-    expect(wrapper("cancel")).toContain(
-      "cancel its issue (never one already done)",
-    )
-    // The check comes before the gate that runs sync to open a pull request.
-    const nothing = main.indexOf("**Nothing to land?**")
-    const noPr = main.indexOf("1. **No pull request?**")
-    expect(nothing).toBeGreaterThan(-1)
-    expect(noPr).toBeGreaterThan(nothing)
-    expect(main).toContain(
-      "An open one goes the normal way, even with no commits.",
-    )
-    expect(main).toContain("a squash merge took them")
-    expect(main).toContain("cleanup alone never throws work away")
-    expect(main).toContain(
-      "Nothing here pushes, opens a pull request, or runs `/<caller>:sync`",
-    )
-    // Sync and merge step aside; the shared cleanup runs after either path.
-    expect(run).toContain(
-      "**In `cleanup` mode, skip this step:** there's nothing to sync.",
-    )
-    expect(run).toContain(
-      "**In `cleanup` mode, skip this step:** nothing lands.",
-    )
-    const closeOut = run.indexOf("### Close out")
-    const cleanup = run.indexOf("### The issue, in `cleanup` mode")
-    const remote = run.indexOf("### Delete the remote branch")
-    const server = run.indexOf("### Stop the dev server")
-    const teardown = run.indexOf("### The repo's teardown")
-    expect(cleanup).toBeGreaterThan(closeOut)
-    expect(remote).toBeGreaterThan(cleanup)
-    expect(server).toBeGreaterThan(remote)
-    expect(teardown).toBeGreaterThan(server)
-    expect(run).toContain(
-      'hooks.ts" run teardown --flow finish --mode <mode> --branch <branch> --pr <N> [--merged --merge-commit <landed>]',
-    )
-    // An issue nothing merged for is left as it is, and said so.
-    expect(run).toContain("finish never cancels an issue")
-    expect(run).toContain("finish leaves it, since nothing merged")
-    expect(run).toContain("Never run cancel's hooks from finish.")
-  })
-
-  it("skips what cancel has nothing to act on, still tears down, and never undoes a done issue", () => {
-    const main =
-      files.find((f) => f.path === "flows/claude/cancel/flow.md")?.content ?? ""
-    const run =
-      files.find((f) => f.path === "flows/claude/cancel/references/run.md")
-        ?.content ?? ""
-    expect(main).toContain("**Never undo finished work:**")
-    expect(run).toContain("Running the teardown only.")
-    expect(run).not.toContain("no issue to cancel.` and stop")
-    expect(run).toContain(
-      "moving a done one to canceled would undo finished work",
-    )
-    expect(run).toContain(
-      'hooks.ts" run teardown --flow cancel --mode <mode> --branch <branch> --pr <N>',
-    )
-    expect(run).toContain("/<caller>:finish cleans up after a merge")
   })
 
   it("never cancels an issue close only looked up, and keeps one other pull requests used", () => {
@@ -839,6 +772,46 @@ describe("dev flows", () => {
     expect(merged).toBeGreaterThan(merge)
     expect(closeOut).toBeGreaterThan(merged)
     expect(remove).toBeGreaterThan(closeOut)
+  })
+
+  it("cleans up without merging when the branch has nothing to land", () => {
+    const main =
+      files.find((f) => f.path === "flows/claude/finish/flow.md")?.content ?? ""
+    const cleanup =
+      files.find((f) => f.path === "flows/claude/finish/references/cleanup.md")
+        ?.content ?? ""
+    // The check comes before the gate that runs sync to open a pull request,
+    // which the host refuses for a branch with no commits.
+    const check = main.indexOf("### Nothing to land?")
+    const gates = main.indexOf("### 1b. Gates")
+    expect(check).toBeGreaterThan(-1)
+    expect(gates).toBeGreaterThan(check)
+    for (const read of [
+      "`git status --porcelain` prints nothing",
+      "`git rev-list --count origin/<base>..HEAD` is 0",
+      "`git rev-list --count origin/<base>..origin/<branch>` is 0",
+      "finds none, or one that's merged or closed",
+    ]) {
+      expect(main).toContain(read)
+    }
+    expect(main).toContain(
+      "**Nothing to land (all four held)**: clean up without merging → the [Cleanup](references/cleanup.md) reference",
+    )
+    // Asked only to clean up, finish never lands what it finds instead.
+    expect(main).toContain(
+      "finish cleanup only cleans up a branch with nothing to land",
+    )
+    expect(cleanup).toContain(
+      'hooks.ts" run finish.cleanup --flow finish --mode cleanup --branch <branch>',
+    )
+    expect(cleanup).toContain("runs the `cancel.after` hooks in its place")
+    expect(cleanup).toContain("without `finish.after`")
+    expect(cleanup).toContain("git push origin --delete <branch>")
+    expect(cleanup).toContain('server.ts" stop')
+    expect(cleanup).toContain("it never cancels one")
+    for (const write of ["prCreate", "prMerge", "updateIssue"]) {
+      expect(cleanup).not.toContain(write)
+    }
   })
 
   it("syncs only the pull request and issue with finish.sync remote", () => {

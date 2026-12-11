@@ -127,6 +127,84 @@ describe("runHooks", () => {
     )
   })
 
+  it("runs cancel.after's hooks at finish.cleanup when the config doesn't set it", () => {
+    const root = repo()
+    const report = runHooks(
+      root,
+      config({
+        cancel: {
+          after: [
+            {
+              name: "db-branch",
+              on: "success",
+              run: 'echo "$AGENT_FLOWS_FLOW $AGENT_FLOWS_MODE $AGENT_FLOWS_POINT {branch}" > out.txt',
+            },
+            { name: "attended", modes: ["default"], run: "touch attended" },
+            { name: "unattended", modes: ["force"], run: "touch unattended" },
+            { name: "on-failure", on: "failure", run: "touch failed" },
+          ],
+        },
+      }),
+      request(["finish.cleanup"], "finish", {
+        mode: "cleanup",
+        outcome: "success",
+      }),
+    )
+    expect(report).toMatchObject({
+      status: "done",
+      borrowed: [{ point: "finish.cleanup", from: "cancel.after" }],
+      ran: [
+        { point: "finish.cleanup", name: "db-branch", result: "passed" },
+        { point: "finish.cleanup", name: "attended", result: "passed" },
+        // Cleanup stands in for every cancel mode, a workspace's teardown
+        // script (`force`) included.
+        { point: "finish.cleanup", name: "unattended", result: "passed" },
+        {
+          point: "finish.cleanup",
+          name: "on-failure",
+          result: "skipped",
+          reason: "only on failure",
+        },
+      ],
+    })
+    expect(fs.readFileSync(path.join(root, "out.txt"), "utf8")).toBe(
+      "finish cleanup finish.cleanup feature\n",
+    )
+    expect(fs.existsSync(path.join(root, "attended"))).toBe(true)
+    expect(fs.existsSync(path.join(root, "unattended"))).toBe(true)
+  })
+
+  it("runs finish.cleanup's own hooks, even none, in place of cancel.after's", () => {
+    const root = repo()
+    const cancel = { after: [{ name: "teardown", run: "touch cancelled" }] }
+    const own = runHooks(
+      root,
+      config({
+        cancel,
+        finish: {
+          cleanup: [{ name: "own", modes: ["cleanup"], run: "touch own" }],
+        },
+      }),
+      request(["finish.cleanup"], "finish", {
+        mode: "cleanup",
+        outcome: "success",
+      }),
+    )
+    expect(own.borrowed).toBeUndefined()
+    expect(own.ran).toMatchObject([{ name: "own", result: "passed" }])
+    const none = runHooks(
+      root,
+      config({ cancel, finish: { cleanup: [] } }),
+      request(["finish.cleanup"], "finish", {
+        mode: "cleanup",
+        outcome: "success",
+      }),
+    )
+    expect(none).toMatchObject({ status: "done", ran: [] })
+    expect(none.borrowed).toBeUndefined()
+    expect(fs.existsSync(path.join(root, "cancelled"))).toBe(false)
+  })
+
   it("reports failures at an after point and runs the rest", () => {
     const root = repo()
     const report = runHooks(
@@ -426,66 +504,6 @@ describe("runHooks", () => {
     })
   })
 
-  it("runs the shared teardown in finish and cancel, narrowed by merged, flows, and modes, and reports a failure", () => {
-    const root = repo()
-    const hooks = config({
-      hooks: {
-        teardown: [
-          { name: "db-branch", run: "true" },
-          { name: "release", on: "merged", run: "true" },
-          { name: "cancel-only", flows: ["cancel"], run: "true" },
-          {
-            name: "cleanup-only",
-            flows: ["finish"],
-            modes: ["cleanup"],
-            run: "true",
-          },
-          { name: "broken", run: "exit 1" },
-        ],
-      },
-    })
-    const cleanup = runHooks(
-      root,
-      hooks,
-      request(["teardown"], "finish", { mode: "cleanup" }),
-    )
-    expect(cleanup.status).toBe("done")
-    expect(cleanup.ran.map((r) => [r.name, r.result])).toEqual([
-      ["db-branch", "passed"],
-      ["release", "skipped"],
-      ["cancel-only", "skipped"],
-      ["cleanup-only", "passed"],
-      ["broken", "failed"],
-    ])
-    expect(cleanup.failures.map((r) => r.name)).toEqual(["broken"])
-    expect(
-      runHooks(
-        root,
-        hooks,
-        request(["teardown"], "finish", { mode: "default", merged: true }),
-      ).ran.map((r) => [r.name, r.result]),
-    ).toEqual([
-      ["db-branch", "passed"],
-      ["release", "passed"],
-      ["cancel-only", "skipped"],
-      ["cleanup-only", "skipped"],
-      ["broken", "failed"],
-    ])
-    expect(
-      runHooks(
-        root,
-        hooks,
-        request(["teardown"], "cancel", { mode: "force" }),
-      ).ran.map((r) => [r.name, r.result]),
-    ).toEqual([
-      ["db-branch", "passed"],
-      ["release", "skipped"],
-      ["cancel-only", "passed"],
-      ["cleanup-only", "skipped"],
-      ["broken", "failed"],
-    ])
-  })
-
   it("runs a recheck hook's command again after its task, and stops when it still fails", () => {
     const root = repo()
     const hooks = config({
@@ -682,12 +700,6 @@ describe("parsePoints", () => {
     expect(() => parsePoints(["finish.after"], "ready")).toThrow(
       "finish's point",
     )
-    expect(parsePoints(["teardown"], "cancel").map((p) => p.id)).toEqual([
-      "hooks.teardown",
-    ])
-    expect(() => parsePoints(["teardown"], "sync")).toThrow(
-      "runs only in finish and cancel",
-    )
     expect(() => parsePoints(["before"], "configure")).toThrow("--flow")
     expect(() => parsePoints(["ready.during"], "ready")).toThrow(
       "no hook point",
@@ -723,7 +735,7 @@ describe("tryHook", () => {
     expect(fs.existsSync(path.join(root, "bumped"))).toBe(false)
   })
 
-  it("refuses an after point, the teardown, preview.afterOpen, and a hook that isn't valid", () => {
+  it("refuses an after point, preview.afterOpen, and a hook that isn't valid", () => {
     const root = repo()
     const [after] = parsePoints(["finish.after"], "finish")
     const [before] = parsePoints(["ready.before"], "ready")
@@ -736,16 +748,6 @@ describe("tryHook", () => {
         { flow: "finish" },
       ),
     ).toThrow("isn't tried")
-    const [teardown] = parsePoints(["teardown"], "finish")
-    expect(() =>
-      tryHook(
-        root,
-        config({}),
-        teardown as HookPoint,
-        { name: "x", run: "true" },
-        { flow: "finish" },
-      ),
-    ).toThrow("tears down what the branch's worktree set up")
     const [afterOpen] = parsePoints(["preview.afterOpen"], "preview")
     expect(() =>
       tryHook(

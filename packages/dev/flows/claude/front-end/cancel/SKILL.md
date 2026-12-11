@@ -1,5 +1,5 @@
 ---
-description: Abandon the current branch's work: close its pull request, delete its remote branch, cancel its issue (never one already done), and run the repo's teardown, skipping whichever of them isn't there. Invoking it authorizes the cleanup. Only for scrapping work without merging, never for landing it; to clean up a workspace whose work is finished with nothing to merge, use finish.
+description: Abandon the current branch's work: close its pull request, delete its remote branch, cancel its issue, and run the repo's teardown. Invoking it authorizes the cleanup. Only for scrapping work without merging, never for landing it.
 argument-hint: "[force|help]"
 ---
 

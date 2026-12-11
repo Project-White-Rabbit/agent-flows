@@ -6,8 +6,6 @@ This continues the flow you were following: `<caller>`, the arguments, and `$DEV
 
 ## 1. Sync
 
-**In `cleanup` mode, skip this step:** there's nothing to sync.
-
 **With `<readyRun>`** from the *Pre-flight* section of [the flow file](../flow.md): run the ready flow (read `$DEV_FLOWS_BASE/flows/codex/ready/flow.md` and follow it, with the same caller, so its commands are `$<caller>:<name>` too) with the argument `loop` in place of the sync below: follow it through rather than redoing its steps. It does what the sync would (commits, catches up to the base, pushes, and refreshes the pull request and its issue), and before that the branch's cleanup and checks, then fixes CI with high confidence until it's green. For `stack`, it readies only `<branch>`: 1d already checked the branches below. When it ends on anything but a green pass (a stop, a question it handed back, a timeout, the pass cap, no progress), stop and pass its report on: nothing has merged. A green pass goes on to the merge, which waits on the same commit again and finds it settled. Keep its report's summary (what it fixed and pushed, its passes) for finish's.
 
 Otherwise, skip this step when the pre-flight already ran sync, and else, by `<syncMode>` from the *Pre-flight* section of [the flow file](../flow.md):
@@ -18,8 +16,6 @@ Otherwise, skip this step when the pre-flight already ran sync, and else, by `<s
 When it stops (a conflict it needs you for), stop too and pass its message on; nothing has merged.
 
 ## 2. Merge
-
-**In `cleanup` mode, skip this step:** nothing lands.
 
 The entries, `<base>`, `<branch>`, `<N>`, the chain, the scope, and the method are from the *Pre-flight* section of [the flow file](../flow.md).
 
@@ -104,6 +100,14 @@ Once the host said merged: the source-control entry's `mergeCommit` op for <N> (
 
 Run the sync flow (read `$DEV_FLOWS_BASE/flows/codex/sync/flow.md` and follow it, with the same caller, so its commands are `$<caller>:<name>` too) with the argument `remote` (and `--leave-issue` when `<issueOnMerge>` is `tracker` or `leave`: the tracker moves the issue itself, or nothing does, so sync leaves it as it is). With the pull request merged, it moves the issue to done and resolves the errors the pull request fixed, as far as each integration's `level` allows. A failure here goes in the report; the merge stands.
 
+### Delete the remote branch
+
+Only after the host said merged. When `above` is more than 0, keep it: the pull requests stacked on top target it until they're restacked; say so in the report. Otherwise `git push origin --delete <branch>`; one that says the remote ref doesn't exist was already deleted (the host may do it on merge), which counts as done. Never `git branch -D`, never switch branches, and never remove this worktree: the local branch stays for the user to clean up.
+
+### Stop the dev server
+
+Only after the host said merged: the work is done, so the dev server `$<caller>:server` started for it isn't needed. `node "$DEV_FLOWS_BASE/src/commands/server.ts" stop`. It stops only one `$<caller>:server` started in this worktree (and any it started for worktrees that are gone, as `reaped`), never one the person started by hand, and stopping none is fine; with the repo's own server manager (`server.up`), it runs the manager's `server.down` for this worktree instead. It runs the repo's `server.stopped` hooks itself. Keep what it prints for the report, with any hook in its `hooks.failures`.
+
 ### Watch the deployment
 
 **Only when `<watchDeploy>` is true.** With no deployments entry, say so in the report (`finish.watchDeploy is on, but no deployments integration is configured: run $<caller>:configure deployments`) and skip this. Otherwise it watches `<landed>`, the merge commit read above; without one, skip this.
@@ -114,42 +118,9 @@ Read its `steps` by state: `failed` ones are what went wrong; `skipped` ones are
 
 A failed deployment doesn't undo the merge, and nothing here fixes it: never redeploy, roll back, re-run its workflow, or revert. Lead the report with it, its `url`, and its failed steps. With `<deployLogLines>`, for each failed step with a `log`, the source-control entry's `checkLog` op with that `<log>`, keeping only its last `<deployLogLines>` lines: they go under the step in the report, since a later step can fail after an earlier one already put the new code live, and only the log says how far it got.
 
-## 3. Clean up
+## 3. Report
 
-Runs once the host said merged, and in `cleanup` mode, where it's all that runs. A stop before the merge skips it: nothing here runs for work that hasn't landed. The entries, `<base>`, `<branch>`, `<N>`, `above`, and `<landed>` are from the steps before (in `cleanup` mode, `<N>` is the merged or closed pull request, if any, and `<landed>` its merge commit when it merged). Each part is independent: one that fails goes in the report, and the rest still run.
-
-### The issue, in `cleanup` mode
-
-The merge step closed out a pull request this run merged. In `cleanup` mode:
-
-- **A pull request that merged before this run** (a finish that stopped after the merge, or a merge by hand): its close-out may never have run, so run the sync flow (read `$DEV_FLOWS_BASE/flows/codex/sync/flow.md` and follow it, with the same caller, so its commands are `$<caller>:<name>` too) with the argument `remote` (and `--leave-issue` when `<issueOnMerge>` is `tracker` or `leave`), as the merge step's close-out does. The merge is the evidence the work is done.
-- **Otherwise** (no pull request, or a closed one): leave the issue as it is. Read it only: `node "$DEV_FLOWS_BASE/src/commands/sync.ts" issue` prints the issue a sync recorded for the branch, else take the leftmost ref in the branch name an issue-tracker entry's `issueRef` op matches; load it with that entry's `getIssue` op for its state. Nothing merged, so nothing says whether its work is finished (a task that needed only reading and tracker comments may be; one that moves to another branch isn't), and finish never cancels an issue: that's `$<caller>:cancel`, for abandoned work. Moving it is the person's call; the report says its state.
-
-### Delete the remote branch
-
-After a merge, or in `cleanup` mode when `git ls-remote --heads origin <branch>` listed it (the pre-flight found nothing on it that isn't in the base or what merged, so deleting it loses nothing). Keep it when branches are stacked on it, since their pull requests target it until they're restacked; say so in the report. After a merge, that's `above` more than 0. In `cleanup` mode, read it now: with a stacking entry, its `downstack` op's `above`, and the source-control entry's `childPrs` op for `<branch>`; any branch above, any child, or an op that fails keeps it (a list that wasn't read isn't an empty one). Otherwise `git push origin --delete <branch>`; one that says the remote ref doesn't exist was already deleted (the host may do it on merge), which counts as done. Never `git branch -D`, never switch branches, and never remove this worktree: the local branch stays for the user to clean up.
-
-### Stop the dev server
-
-The work is done, so the dev server `$<caller>:server` started for it isn't needed. `node "$DEV_FLOWS_BASE/src/commands/server.ts" stop`. It stops only one `$<caller>:server` started in this worktree (and any it started for worktrees that are gone, as `reaped`), never one the person started by hand, and stopping none is fine; with the repo's own server manager (`server.up`), it runs the manager's `server.down` for this worktree instead. It runs the repo's `server.stopped` hooks itself. Keep what it prints for the report, with any hook in its `hooks.failures`.
-
-### The repo's teardown
-
-`node "$DEV_FLOWS_BASE/src/commands/hooks.ts" run teardown --flow finish --mode <mode> --branch <branch> --pr <N> [--merged --merge-commit <landed>]`: `--merged` when <N> merged, in this run or before it; leave out `--pr` with no pull request, and `--merge-commit` with no `<landed>`. It prints JSON with a `status`. `done`: carry on; `failures`, if any, are hooks that failed at a point that reports them rather than stops, so name them in the report. `agent`: a hook handed you `agent.task` (a prompt from the config, or what a check printed when it exited 2). Do it now, under this command's own rules (the same bar as any fix, and nothing they forbid), then run the same command again with `--after <agent.resume>` for the rest (with `agent.recheck`, that first runs the hook's check again, and it fails like any check when the task didn't satisfy it); a task you can't do with confidence is a stop: say so, and ask. With `agent.recheck` `report`, the task is a list of findings: fix each one you can with confidence and leave the rest, which is not a stop; the check runs again, and what it still finds comes back in `open` rather than as a failure. `open`, in any call's output, lists those findings by hook (`name`, `output`): keep each for the report, where it's listed as open under its hook's name. `stop`: a hook failed (after its fix, when it has one): stop this command and show the user `stop.name` and `stop.output` (the full log is at `stop.log`). `running`: a hook was still running when `--max-wait` ran out, and goes on running: run the same command again with `--wait <running.resume>` in place of any `--after`, until the status is another one, relaying `running.name` and how long it has run. When the host limits how long one command runs, add `--max-wait <a bit under that limit, in seconds>` to every `hooks.ts run`. An exit of 2 means bad arguments or an invalid config: relay its message and stop. These are the repo's `hooks.teardown` hooks, the same cancel runs: a database branch, services, a marker the workspace app reads. They run after the dev server stops, so they don't pull a database out from under it. A failure is reported; the merge, if any, stands.
-
-When no `hooks.teardown` hook ran, `node "$DEV_FLOWS_BASE/src/commands/configure.ts" get hooks.teardown cancel.after --optional`: with `hooks.teardown` unset and `cancel.after` hooks set, the repo's teardown lives where only cancel runs it. Say so in the report: `This repo's teardown is in cancel.after (<their names>), which finish doesn't run. Move what's the same for a merge and an abandoned branch to hooks.teardown ($<caller>:configure hooks), then re-run $<caller>:finish cleanup.` Never run cancel's hooks from finish.
-
-## 4. Report
-
-Lead with anything that needs the user's attention: a stop and its reason, a chain that merged partway, failed checks the host let through, a failed close-out, a failed deployment with its failed steps and their log tails, a failed teardown hook, teardown that lives only in `cancel.after`.
-
-**In `cleanup` mode,** say first that there was nothing to land, and then only these lines:
-
-- **Cleanup only:** why (no pull request, or pull request <N> merged or closed before this run; no commits beyond `<base>`; a clean tree), and that the sync, ready, CI wait, and merge were skipped, with nothing pushed and no pull request opened.
-- **Issue:** for a pull request that merged before, the close-out's result, as **Close-out** below. Otherwise the issue left as it is, as a link with its state (`<ID> is <state>; finish leaves it, since nothing merged: mark it done by hand if its work is finished`), or none found.
-- **Remote branch**, **Dev server**, **Teardown**, and **Local**, as below.
-
-Otherwise:
+Lead with anything that needs the user's attention: a stop and its reason, a chain that merged partway, failed checks the host let through, a failed close-out, a failed deployment with its failed steps and their log tails. Then:
 
 - **Merged:** the pull request's number and URL; for a chain, every pull request bottom first, the current branch marked.
 - **Scope:** `branch` or `stack`, and how it was decided (an argument, the user's answer, or nothing below this branch). Branches still open above this one, and that `$<caller>:sync` on each restacks them.
@@ -164,6 +135,5 @@ Otherwise:
 - **Review threads:** with `finish.unresolvedThreads` or `finish.blockingReviewers` set, the unresolved threads it checked, and the ones still open that didn't block.
 - **Remote branch:** deleted, already gone, or kept (and why).
 - **Dev server:** the dev server `$<caller>:server` had started here, stopped (its `pid` and `command`), with any `reaped` ones; leave the line out when it stopped none.
-- **Teardown:** each `hooks.teardown` hook and how it went (ran, skipped and why, failed); none configured, and where the repo's teardown lives instead when it's in `cancel.after`.
 - **Deployment:** with `finish.watchDeploy`, each entry's result for `<landed>` (short sha): `success`, `failed`, still `pending`, or nothing deployed, with its `url` and how long it took; its failed steps (each with its log tail, with `finish.deployLogLines`), then, apart, the steps it skipped, and the ones still pending when the watch timed out.
 - **Local:** still on `<branch>`; deleting it and its worktree is the user's call.
