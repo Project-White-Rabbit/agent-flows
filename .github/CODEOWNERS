@@ -1,1 +1,15 @@
-* @Chubacca
+# CODEOWNERS: requests reviewers automatically. It is not an approval gate.
+#
+# Standard (Linear INF-193, INF-196): same header and format in every
+# Project-White-Rabbit repository. Owners are @ankurt and @Chubacca, plus
+# @henryg-dave and @haydenr-dave in the repositories they work in.
+# Whether a PR needs approval is set by the branch ruleset, not by this file
+# (Linear INF-202).
+#
+# Rules for editing:
+#   - List at least two owners, so an owner's own PR always has another reviewer.
+#   - List only users with write access. Check each one with
+#     GET /repos/{owner}/{repo}/collaborators/{login}/permission
+#   - Use a team handle only once the team is confirmed to exist.
+
+* @ankurt @Chubacca
