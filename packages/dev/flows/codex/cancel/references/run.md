@@ -38,14 +38,14 @@ Reads only, apart from one `git fetch`, the issue search's files in the worktree
 
 ### Gates
 
-In order. 1 to 3 refuse; 4 and 5 drop one action and carry on; 6 ends a close with nothing to do.
+In order. 1 to 3 refuse; 4 to 6 drop what has nothing to act on and carry on, so the teardown always runs.
 
 1. **The base branch:** `<branch>` is `<base>` or one of `<protected>`, or HEAD is detached: stop, `Refusing to close <branch, or a detached HEAD>.`
 2. **Stacked branches:** `above` is more than 0, or `<children>` isn't empty: stop, `Refusing to close <branch>: <the larger of the two counts> branch(es) are stacked on it (<the children's URLs>). Closing it would leave their pull requests pointing at a deleted branch. Close or restack those first.`
-3. **A merged pull request:** stop, `Pull request <N> merged. cancel is for abandoning work, not finishing it; $<caller>:sync remote closes out its issue.`
-4. **Already closed:** a closed pull request isn't closed again; an issue already done or canceled isn't changed. Note each for the report.
+3. **A merged pull request:** stop, `Pull request <N> merged. cancel is for abandoning work, not finishing it; $<caller>:finish cleans up after a merge (it closes out the issue and runs the teardown).`
+4. **Already closed:** a closed pull request isn't closed again. An issue whose state is already done (completed, in any of the tracker's done states) or canceled isn't changed: moving a done one to canceled would undo finished work, and cancel never does. Read the state from `getIssue`, never from the branch's history. Note each for the report.
 5. **Other work on the issue:** `<otherPrs>` isn't empty (a merged one counts: the issue may hold work that shipped): leave `<issue>` open, and say so.
-6. **Nothing to do:** no open pull request to close, no remote branch, no issue to change, and no `<candidates>`: print `Nothing to close: no open pull request, no remote branch, and no issue to cancel.` and stop. Without them, the repo's teardown still runs: when `cancel.after` has hooks, carry on to run them rather than stopping.
+6. **Nothing to close:** no open pull request to close, no remote branch, no issue to change, and no `<candidates>`: say `Nothing to close: no open pull request, no remote branch, and no issue to cancel. Running the teardown only.` and carry on. The dev server stop and the repo's teardown still run: a worktree with nothing to close can still hold a dev server, a database branch, or a marker.
 
 A close whose only action is deleting an orphaned remote branch is still a close.
 
@@ -103,9 +103,9 @@ The repo's `cancel.after` hooks run just before this, as the hooks rule above sa
 
 Lead with anything that needs attention: a failed write, a failed teardown hook, commits on the remote branch that were thrown away (`Discarded <remoteAhead> remote-only commit(s) on origin/<branch>.`). Then one line per action, with its outcome:
 
-- **Pull request:** closed, already closed, none, or failed (and why).
+- **Pull request:** closed, already closed, none (skipped), or failed (and why).
 - **Remote branch:** deleted, already gone, none, or failed.
-- **Issue:** canceled or marked done (as a link), already done or canceled, left open (other pull requests attached, or a tracker at `link`), no issue changed (with the candidates' links when the person picked none, or `force` mode skipped the question), or none found.
+- **Issue:** canceled or marked done (as a link), already done or canceled (left as it is), left open (other pull requests attached, or a tracker at `link`), no issue changed (with the candidates' links when the person picked none, or `force` mode skipped the question), or none found.
 - **Dev server:** the dev server `$<caller>:server` had started here, stopped (its `pid` and `command`), with any `reaped` ones; leave the line out when it stopped none.
-- **Teardown:** each `cancel.after` hook and how it went.
+- **Teardown:** each `cancel.after` hook and how it went; none configured, when it has none.
 - **Local:** `<branch>` and its working tree are still here; deleting them is the person's call.
