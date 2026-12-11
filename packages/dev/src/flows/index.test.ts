@@ -429,6 +429,21 @@ describe("dev flows", () => {
     )
   })
 
+  it("skips what cancel has nothing to act on, still tears down, and never undoes a done issue", () => {
+    const run =
+      files.find((f) => f.path === "flows/claude/cancel/references/run.md")
+        ?.content ?? ""
+    expect(wrapper("cancel")).toContain(
+      "cancel its issue (never one already done)",
+    )
+    expect(run).toContain("Running the teardown only.` and carry on")
+    expect(run).not.toContain("no issue to cancel.` and stop")
+    expect(run).toContain(
+      "moving a done one to canceled would undo finished work",
+    )
+    expect(run).toContain("finish cleans up after a merge")
+  })
+
   it("never cancels an issue close only looked up, and keeps one other pull requests used", () => {
     const run =
       files.find((f) => f.path === "flows/claude/cancel/references/run.md")
