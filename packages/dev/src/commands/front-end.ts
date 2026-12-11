@@ -33,19 +33,144 @@ export function templatesDir(host: FrontEndHost): string {
 export const PLUGIN_SLOT = "__FRONT_END_PLUGIN__"
 /** Stands for the front end's marketplace in a template. */
 export const MARKETPLACE_SLOT = "__FRONT_END_MARKETPLACE__"
+/**
+ * Stands for what a wrapper adds for its front end in a template: the flows
+ * the front end answers itself, and the flags it renames. Empty for most.
+ */
+export const NOTES_SLOT = "__FRONT_END_NOTES__"
+
+/** How each host writes a front end's command, `<caller>` for its name. */
+export const COMMAND_PREFIXES: Record<FrontEndHost, string> = {
+  claude: "/<caller>:",
+  cursor: "/<caller>-",
+  codex: "$<caller>:",
+  amp: "<caller>:",
+}
+
+/** Another command name a front end answers a flow under, beside the flow's own. */
+export type CommandName = { name: string; flow: string }
+
+/** `<name>=<flow>`, as `--name` takes it. */
+export function parseName(text: string): CommandName {
+  const match = /^([a-z0-9][a-z0-9-]*)=([a-z0-9][a-z0-9-]*)$/.exec(text.trim())
+  if (!match) {
+    throw new UsageError(
+      `--name takes <command>=<flow>, comma-separated: ${text}`,
+    )
+  }
+  return { name: match[1] as string, flow: match[2] as string }
+}
+
+/**
+ * `template` (a flow's wrapper, its slots unfilled) as the wrapper of `name`,
+ * another command for the same flow: the command it's invoked as changes, and
+ * nothing else does, so it reads the same flow file.
+ */
+export function renameWrapper(
+  template: string,
+  host: FrontEndHost,
+  flow: string,
+  name: string,
+): string {
+  const cmd = COMMAND_PREFIXES[host].replace("<caller>", PLUGIN_SLOT)
+  const escaped = cmd.replace(/[$/.*+?^{}()|[\]\\]/g, "\\$&")
+  const skill = host === "cursor" ? `${PLUGIN_SLOT}-` : ""
+  return template
+    .replace(
+      new RegExp(`^name: ${skill}${flow}$`, "m"),
+      () => `name: ${skill}${name}`,
+    )
+    .replace(
+      new RegExp(`${escaped}${flow}(?![a-z0-9-])`, "g"),
+      () => `${cmd}${name}`,
+    )
+}
+
+/** What a wrapper written under another command's name adds: it is that command. */
+export function renamedNote(
+  host: FrontEndHost,
+  plugin: string,
+  flow: string,
+  name: string,
+): string {
+  const cmd = COMMAND_PREFIXES[host].replace("<caller>", plugin)
+  return `\n\n   \`${cmd}${name}\` is this plugin's other name for \`${cmd}${flow}\`: wherever the flow names \`${cmd}${flow}\`, it means this command.`
+}
+
+/** A flag a front end takes under its own name, passed on as the flow's. */
+export type FlagAlias = { flow: string; from: string; to: string }
+
+const FLAG = /^--[a-z0-9][a-z0-9-]*$/
+
+/** `<flow>:--<from>=--<to>`, as `--alias` takes it. */
+export function parseAlias(text: string): FlagAlias {
+  const match = /^([a-z0-9-]+):(--[^=]+)=(--.+)$/.exec(text.trim())
+  if (
+    !match ||
+    !FLAG.test(match[2] as string) ||
+    !FLAG.test(match[3] as string)
+  ) {
+    throw new UsageError(
+      `--alias takes <flow>:--<flag>=--<flow's flag>, comma-separated: ${text}`,
+    )
+  }
+  return {
+    flow: match[1] as string,
+    from: match[2] as string,
+    to: match[3] as string,
+  }
+}
+
+/**
+ * What `flow`'s wrapper adds for its front end, after its last step: the
+ * flows the front end answers itself (`own`), which every flow it runs must
+ * go to rather than to the base's file, and the flags it renames for this
+ * flow. Empty when there are neither, so most wrappers are the template.
+ */
+export function wrapperNotes(
+  host: FrontEndHost,
+  plugin: string,
+  flow: string,
+  own: readonly string[],
+  aliases: readonly FlagAlias[],
+): string {
+  const cmd = COMMAND_PREFIXES[host].replace("<caller>", plugin)
+  const notes: string[] = []
+  const answered = [...own].sort()
+  if (answered.length > 0) {
+    const list = answered.map((id) => `\`${cmd}${id}\``).join(", ")
+    notes.push(
+      `This plugin answers ${list} itself, with its own version of ${answered.length === 1 ? "that flow" : "those flows"}. Whenever the flow you follow (or one it runs) says to run the ${answered.join(", ")} flow by reading its file, run this plugin's own command instead, with the arguments the flow gives, and carry on from what it reports.`,
+    )
+  }
+  const renamed = aliases.filter((alias) => alias.flow === flow)
+  if (renamed.length > 0) {
+    const pairs = renamed.map((alias) => `\`${alias.from}\` as \`${alias.to}\``)
+    notes.push(
+      `Before following the flow, write ${pairs.join(", ")} in the arguments: ${renamed.length === 1 ? "it's this plugin's name for that flag" : "they're this plugin's names for those flags"}.`,
+    )
+  }
+  return notes.map((note) => `\n\n   ${note}`).join("")
+}
 /** Every wrapper's notice starts with this; nothing else is ever replaced. */
 export const WRAPPER_MARK = "<!-- Generated: sends "
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/
 
-const USAGE = `Usage: front-end.ts <write|check> --plugin <name> --marketplace <name> --dir <plugin dir> [--host <claude|cursor|codex|amp>] [--exclude <flow,flow>]
+const USAGE = `Usage: front-end.ts <write|check> --plugin <name> --marketplace <name> --dir <plugin dir> [--host <claude|cursor|codex|amp>] [--exclude <flow,flow>] [--alias <flow>:--<flag>=--<flow's flag>,...] [--name <command>=<flow>,...]
 
   write   writes <dir>/skills/<flow>/SKILL.md (on Cursor, skills/<plugin>-<flow>)
           for every base flow not excluded, and removes wrappers it wrote
           earlier for flows now excluded or gone
   check   writes nothing; exits 1 when a wrapper is missing, stale, or left over
 
-  --host  the agent host the front end is a plugin for (default claude)`
+  --host     the agent host the front end is a plugin for (default claude)
+  --exclude  flows the front end answers itself; every wrapper sends the base's
+             flows to those commands rather than to the base's files
+  --alias    a flag the front end takes under its own name, passed on to
+             that flow as the flow's (ready:--claude-review=--review)
+  --name     another command name for a flow, written as a second wrapper
+             beside the flow's own (merge=finish)`
 
 export interface FrontEndArgs {
   /** Default `claude`. */
@@ -54,15 +179,21 @@ export interface FrontEndArgs {
   marketplace: string
   dir: string
   exclude: string[]
+  /** Flags the front end takes under its own names. */
+  aliases?: FlagAlias[]
+  /** Other command names the front end answers flows under. */
+  names?: CommandName[]
 }
 
-/** A template with the front end's names in place of the slots. */
+/** A template with the front end's names, and its notes, in place of the slots. */
 export function fill(
   template: string,
   plugin: string,
   marketplace: string,
+  notes = "",
 ): string {
   return template
+    .replaceAll(NOTES_SLOT, notes)
     .replaceAll(PLUGIN_SLOT, plugin)
     .replaceAll(MARKETPLACE_SLOT, marketplace)
 }
@@ -148,6 +279,36 @@ export function planFrontEnd(
       `--exclude names no base flow: ${unknown.join(", ")} (flows: ${[...templates.keys()].join(", ")})`,
     )
   }
+  const aliased = (args.aliases ?? []).filter(
+    (alias) => !templates.has(alias.flow) || args.exclude.includes(alias.flow),
+  )
+  if (aliased.length > 0) {
+    throw new UsageError(
+      `--alias names a flow with no wrapper: ${aliased.map((alias) => alias.flow).join(", ")}`,
+    )
+  }
+  const names = args.names ?? []
+  for (const { name, flow } of names) {
+    if (!templates.has(flow) || args.exclude.includes(flow)) {
+      throw new UsageError(
+        `--name ${name}=${flow} names a flow with no wrapper`,
+      )
+    }
+    if (templates.has(name)) {
+      throw new UsageError(
+        `--name ${name}=${flow}: ${name} is a base flow's own name`,
+      )
+    }
+    if (names.filter((other) => other.name === name).length > 1) {
+      throw new UsageError(`--name gives ${name} twice`)
+    }
+    const own = ownFile(args, name)
+    if (own) {
+      throw new UsageError(
+        `${own} is the front end's own ${name}, not a wrapper; delete it to answer ${name} with the ${flow} flow, or leave ${name} out of --name`,
+      )
+    }
+  }
   const exclude = new Set(args.exclude)
   const plan: FrontEndPlan = {
     write: [],
@@ -175,20 +336,48 @@ export function planFrontEnd(
         `${own} is the front end's own ${flow}, not a wrapper; pass --exclude ${flow} to keep it, or delete it to use the base's`,
       )
     }
-    const content = fill(template, args.plugin, args.marketplace)
+    const content = fill(
+      template,
+      args.plugin,
+      args.marketplace,
+      wrapperNotes(
+        args.host ?? "claude",
+        args.plugin,
+        flow,
+        args.exclude,
+        args.aliases ?? [],
+      ),
+    )
     if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === content) {
       plan.unchanged.push(flow)
     } else {
       plan.write.push({ flow, file, content })
     }
   }
+  const host = args.host ?? "claude"
+  for (const { name, flow } of names) {
+    const file = path.join(args.dir, "skills", skillDir(args, name), "SKILL.md")
+    const content = fill(
+      renameWrapper(templates.get(flow) as string, host, flow, name),
+      args.plugin,
+      args.marketplace,
+      renamedNote(host, args.plugin, flow, name) +
+        wrapperNotes(host, args.plugin, flow, args.exclude, args.aliases ?? []),
+    )
+    if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === content) {
+      plan.unchanged.push(name)
+    } else {
+      plan.write.push({ flow: name, file, content })
+    }
+  }
+  const named = new Set(names.map((entry) => entry.name))
   const skills = path.join(args.dir, "skills")
   if (fs.existsSync(skills)) {
     for (const name of fs.readdirSync(skills).sort()) {
       const file = path.join(skills, name, "SKILL.md")
       const flow = flowOfSkillDir(args, name)
       if (
-        (flow === undefined || !templates.has(flow)) &&
+        (flow === undefined || (!templates.has(flow) && !named.has(flow))) &&
         fs.existsSync(file) &&
         isWrapper(file)
       ) {
@@ -240,6 +429,14 @@ function parse(rest: string[]): FrontEndArgs {
       .split(",")
       .map((flow) => flow.trim())
       .filter(Boolean),
+    aliases: (flags.get("alias") ?? "")
+      .split(",")
+      .filter((alias) => alias.trim() !== "")
+      .map(parseAlias),
+    names: (flags.get("name") ?? "")
+      .split(",")
+      .filter((name) => name.trim() !== "")
+      .map(parseName),
   }
 }
 

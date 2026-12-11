@@ -14,6 +14,12 @@ const SYNC: FieldPattern = {
   hint: "`full` or `remote`",
 }
 
+/** A command of the front end, by name: `review` for `/<plugin>:review`. */
+const COMMAND: FieldPattern = {
+  regex: /^[a-z0-9][a-z0-9-]*$/,
+  hint: "a command's name, like `review`",
+}
+
 const EVALUATION: FieldPattern = {
   regex: /^(pass|flag)$/,
   hint: "`pass` or `flag`",
@@ -81,8 +87,9 @@ export const finish: SectionSpec = {
       key: "ciTimeout",
       type: "number",
       description:
-        "Minutes finish waits for CI on the commit it lands to settle (default 30)",
+        "Minutes finish waits for CI on the commit it lands to settle (default 30). `0` doesn't wait: finish reads the checks once and stops while any it would wait on is still pending, for a team that lands only what CI already passed (run finish again once it settles). A catch-up then stops too, since its new head's CI has only started",
       example: 45,
+      min: 0,
     },
     {
       key: "catchUps",
@@ -129,11 +136,19 @@ export const finish: SectionSpec = {
       example: "pass",
       pattern: EVALUATION,
     },
+    {
+      key: "evaluateWith",
+      description:
+        "The command finish runs for the gate when the head has no recorded verdict, in place of evaluate: the name of a front end's own review (`review` runs `/<plugin>:review`), for a team whose review isn't evaluate. That command records its verdict the way evaluate does, with `evaluate.ts record` (and `evaluate.ts scope` for what to review), so the gate reads it (default `evaluate`)",
+      example: "review",
+      pattern: COMMAND,
+      needs: "requireEvaluation",
+    },
     hookField("finish.before"),
     hookField("finish.beforeCi"),
     hookField("finish.after"),
     hookField("finish.cleanup"),
   ],
   lookup:
-    "Leave it out when merging needs nothing of the repo's own. Set `requireAllChecks` when the team never merges past a failing check, required or not; `unresolvedThreads` to `bots` when an automated reviewer's open thread should block, or `blockingReviewers` when only some reviewers' should (CodeQL's `github-advanced-security`); `runReady` to `false` when finish shouldn't run ready on a branch it never saw; `requireClean` when uncommitted work should never ride along with finish's own sync; `ciTimeout` when CI on the landing commit takes longer than 30 minutes; `catchUps` when the base moves so often that three catch-ups in one run aren't enough, or to `0` when finish should never catch up on its own; `watchDeploy` when merging to the base deploys, and a merge isn't done until that deploy is, with `deployTimeout` when the deploy can take longer than 30 minutes and `deployLogLines` when a failed step's log says more than its name; `sync` to `remote` when catching up shouldn't happen inside finish (a slow CI run, or a review gate on the head commit). Set `requireEvaluation` when nothing lands without a review of its head (with `evaluate.record`). Set `issueOnMerge` to `tracker` when the tracker's integration with the host moves the issue on merge, `leave` when merging shouldn't move it at all (the team does by hand), `after` for teardown done by hand after a merge today (with `on: success`), `cleanup` only when a branch with nothing to merge needs other teardown than `cancel.after` (unset, finish runs `cancel.after`'s hooks then; `[]` runs none), `before` for a check that must pass before anything lands, `beforeCi` for a commit that must land with the merge (a changelog entry)",
+    "Leave it out when merging needs nothing of the repo's own. Set `requireAllChecks` when the team never merges past a failing check, required or not; `unresolvedThreads` to `bots` when an automated reviewer's open thread should block, or `blockingReviewers` when only some reviewers' should (CodeQL's `github-advanced-security`); `runReady` to `false` when finish shouldn't run ready on a branch it never saw; `requireClean` when uncommitted work should never ride along with finish's own sync; `ciTimeout` when CI on the landing commit takes longer than 30 minutes, or to `0` when finish should land only what CI already passed; `catchUps` when the base moves so often that three catch-ups in one run aren't enough, or to `0` when finish should never catch up on its own; `watchDeploy` when merging to the base deploys, and a merge isn't done until that deploy is, with `deployTimeout` when the deploy can take longer than 30 minutes and `deployLogLines` when a failed step's log says more than its name; `sync` to `remote` when catching up shouldn't happen inside finish (a slow CI run, or a review gate on the head commit). Set `requireEvaluation` when nothing lands without a review of its head (with `evaluate.record`), and `evaluateWith` when that review is the front end's own command rather than evaluate. Set `issueOnMerge` to `tracker` when the tracker's integration with the host moves the issue on merge, `leave` when merging shouldn't move it at all (the team does by hand), `after` for teardown done by hand after a merge today (with `on: success`), `cleanup` only when a branch with nothing to merge needs other teardown than `cancel.after` (unset, finish runs `cancel.after`'s hooks then; `[]` runs none), `before` for a check that must pass before anything lands, `beforeCi` for a commit that must land with the merge (a changelog entry)",
 }

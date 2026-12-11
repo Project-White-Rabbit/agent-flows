@@ -364,23 +364,47 @@ describe("merge section", () => {
         },
       }).issues,
     ).toEqual([])
+    expect(checkConfig({ ...base, finish: { ciTimeout: 0 } }).issues).toEqual(
+      [],
+    )
     expect(
       checkConfig({
         ...base,
         finish: {
           blockingReviewers: ["github advanced security"],
           requireClean: "yes",
-          ciTimeout: 0,
+          ciTimeout: -1,
         },
       }).issues,
     ).toEqual([
       "finish.blockingReviewers must list logins (`github-advanced-security`, `claude[bot]`)",
       "finish.requireClean must be true or false",
-      "finish.ciTimeout must be a number greater than 0",
+      "finish.ciTimeout must be a number, 0 or more",
     ])
     expect(
       checkConfig({ ...base, finish: { blockingReviewers: "codeql" } }).issues,
     ).toEqual([expect.stringContaining("finish.blockingReviewers")])
+  })
+
+  it("takes the command finish runs for its gate, only with the gate", () => {
+    const base = { version: 3, repo: { baseBranch: "main" } }
+    expect(
+      checkConfig({
+        ...base,
+        finish: { requireEvaluation: "pass", evaluateWith: "review" },
+      }).issues,
+    ).toEqual([])
+    expect(
+      checkConfig({
+        ...base,
+        finish: { requireEvaluation: "pass", evaluateWith: "/team:review" },
+      }).issues,
+    ).toEqual([expect.stringContaining("finish.evaluateWith")])
+    expect(
+      checkConfig({ ...base, finish: { evaluateWith: "review" } }).issues,
+    ).toEqual([
+      "finish.evaluateWith needs finish.requireEvaluation: set it too, or remove this",
+    ])
   })
 
   it("takes whether finish runs ready on a branch ready never saw", () => {

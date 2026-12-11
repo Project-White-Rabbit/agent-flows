@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `{{flow:<id>}}` names another flow, for prose that runs it: "the `/acme:<id>` skill" on skill targets, the flow's file on a base target.
 - `TargetSpec` fields `mainFile`, `flowRef`, `entryPreamble`, and `phasePreamble`, which `baseTarget` sets.
 - `entryFrontmatterInput(flow, target)` gives a flow's entry frontmatter fields, for files that stand in for a flow under another name.
+- `{{file:<path>}}` names a file the plugin ships beside its skills (a script, a reference) at its path under `{{pluginRoot}}`, refusing a path outside the plugin. `flowFiles(flow)` lists a flow's, and `missingFlowFiles(flows, pluginDir)` the ones a plugin doesn't ship, so a build can fail on a renamed script or a reference nobody added.
 
 ### Changed
 

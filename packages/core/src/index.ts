@@ -4,6 +4,8 @@ export type {
   CommandUse,
 } from "./commands.js"
 export { defineCommandCatalog } from "./commands.js"
+export type { MissingFile } from "./files.js"
+export { flowFiles, isPluginPath, missingFlowFiles } from "./files.js"
 export type {
   CommandConventions,
   FlowKit,

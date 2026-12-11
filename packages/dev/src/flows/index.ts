@@ -81,6 +81,7 @@ export function renderFrontEndTemplates(): GeneratedFile[] {
       host,
       plugin: PLUGIN_SLOT,
       marketplace: MARKETPLACE_SLOT,
+      notesSlot: true,
       flows: DEV_FLOWS,
     }).map((file) => ({
       ...file,

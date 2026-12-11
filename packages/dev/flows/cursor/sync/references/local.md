@@ -22,7 +22,7 @@ Find `<parent>` (and `<landed>`, when the parent already merged): With a stackin
 
 ### 2c. Commit
 
-When `git status --porcelain` isn't empty: `git add -A`, then `git commit -m "<message>"`. Write the message in the repo's convention: its agent instructions first, then the shape of recent subjects (`git log -20 --format=%s`), with no attribution beyond what those instructions require. If the commit fails (a hook rejected it), read the error, fix the cause, and commit again; don't skip hooks.
+When `git status --porcelain` isn't empty: `git add -A`, then `git commit -m "<message>"`. Write the message in the repo's convention: its agent instructions first, then the shape of recent subjects (`git log -20 --format=%s`), with no attribution beyond what those instructions require (none at all with `<attribution>` `none`). If the commit fails (a hook rejected it), read the error, fix the cause, and commit again; don't skip hooks.
 
 ### 2d. Catch up
 
