@@ -128,6 +128,84 @@ describe("runHooks", () => {
     )
   })
 
+  it("runs cancel.after's hooks at finish.cleanup when the config doesn't set it", () => {
+    const root = repo()
+    const report = runHooks(
+      root,
+      config({
+        cancel: {
+          after: [
+            {
+              name: "db-branch",
+              on: "success",
+              run: 'echo "$AGENT_FLOWS_FLOW $AGENT_FLOWS_MODE $AGENT_FLOWS_POINT {branch}" > out.txt',
+            },
+            { name: "attended", modes: ["default"], run: "touch attended" },
+            { name: "unattended", modes: ["force"], run: "touch unattended" },
+            { name: "on-failure", on: "failure", run: "touch failed" },
+          ],
+        },
+      }),
+      request(["finish.cleanup"], "finish", {
+        mode: "cleanup",
+        outcome: "success",
+      }),
+    )
+    expect(report).toMatchObject({
+      status: "done",
+      borrowed: [{ point: "finish.cleanup", from: "cancel.after" }],
+      ran: [
+        { point: "finish.cleanup", name: "db-branch", result: "passed" },
+        { point: "finish.cleanup", name: "attended", result: "passed" },
+        // Cleanup stands in for every cancel mode, a workspace's teardown
+        // script (`force`) included.
+        { point: "finish.cleanup", name: "unattended", result: "passed" },
+        {
+          point: "finish.cleanup",
+          name: "on-failure",
+          result: "skipped",
+          reason: "only on failure",
+        },
+      ],
+    })
+    expect(fs.readFileSync(path.join(root, "out.txt"), "utf8")).toBe(
+      "finish cleanup finish.cleanup feature\n",
+    )
+    expect(fs.existsSync(path.join(root, "attended"))).toBe(true)
+    expect(fs.existsSync(path.join(root, "unattended"))).toBe(true)
+  })
+
+  it("runs finish.cleanup's own hooks, even none, in place of cancel.after's", () => {
+    const root = repo()
+    const cancel = { after: [{ name: "teardown", run: "touch cancelled" }] }
+    const own = runHooks(
+      root,
+      config({
+        cancel,
+        finish: {
+          cleanup: [{ name: "own", modes: ["cleanup"], run: "touch own" }],
+        },
+      }),
+      request(["finish.cleanup"], "finish", {
+        mode: "cleanup",
+        outcome: "success",
+      }),
+    )
+    expect(own.borrowed).toBeUndefined()
+    expect(own.ran).toMatchObject([{ name: "own", result: "passed" }])
+    const none = runHooks(
+      root,
+      config({ cancel, finish: { cleanup: [] } }),
+      request(["finish.cleanup"], "finish", {
+        mode: "cleanup",
+        outcome: "success",
+      }),
+    )
+    expect(none).toMatchObject({ status: "done", ran: [] })
+    expect(none.borrowed).toBeUndefined()
+    expect(fs.existsSync(path.join(root, "cancelled"))).toBe(false)
+  })
+
   it("reports failures at an after point and runs the rest", () => {
     const root = repo()
     const report = runHooks(

@@ -1,6 +1,6 @@
 ---
 name: finish
-description: "Land the current branch's pull request (or its stack): wait for CI on the commit that lands, merge it through the repo's source-control or stacking integration, then close out its issue and errors. Only when the user explicitly asks to land or merge the PR, never for a git merge. Invoke with $__FRONT_END_PLUGIN__:finish [stack | branch] [squash | merge | rebase] [no-ready]."
+description: "Land the current branch's pull request (or its stack): wait for CI on the commit that lands, merge it through the repo's source-control or stacking integration, then close out its issue and errors. With nothing to land (no commits ahead of the base, nothing uncommitted, no open pull request), it only cleans up: the repo's teardown, the remote branch, the dev server. Only when the user explicitly asks to land or merge the PR, or to clean up or wind down a workspace whose branch has nothing to merge; never for a git merge. Invoke with $__FRONT_END_PLUGIN__:finish [stack | branch] [squash | merge | rebase] [no-ready] [cleanup]."
 ---
 
 <!-- Generated: sends $__FRONT_END_PLUGIN__:finish to the finish flow in dev-flows-base. Do not edit by hand. -->

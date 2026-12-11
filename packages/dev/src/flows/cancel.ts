@@ -18,7 +18,7 @@ export const cancelFlow: Flow = devKit.defineFlow({
   title: "{{cmd}}cancel",
   frontmatter: {
     description:
-      "Abandon the current branch's work: close its pull request, delete its remote branch, cancel its issue, and run the repo's teardown. Invoking it authorizes the cleanup. Only for scrapping work without merging, never for landing it.",
+      "Abandon the current branch's work: close its pull request, delete its remote branch, cancel its issue (never one already done), and run the repo's teardown, skipping whichever of them isn't there. Invoking it authorizes the cleanup. Only for scrapping work without merging, never for landing it; to clean up a workspace whose work is finished with nothing to merge, use finish.",
     argumentHint: { deriveFromModes: true },
   },
   commands: DEV_COMMANDS.defineCommands({
@@ -51,19 +51,19 @@ export const cancelFlow: Flow = devKit.defineFlow({
   defaultMode: "default",
   modeHints: {
     default:
-      "Close the pull request, delete the remote branch, cancel the issue, and run the repo's teardown. Invoking it is the confirmation, except for an issue found only by search, which it asks about.",
+      "Close the pull request, delete the remote branch, cancel the issue, and run the repo's teardown, skipping whichever isn't there. Invoking it is the confirmation, except for an issue found only by search, which it asks about.",
     force:
       "The same, unattended (a workspace teardown script): it asks nothing, so an issue found only by search is listed and left open.",
     help: "Show usage and exit without closing anything.",
   },
   intro:
-    "Winds down a branch whose work is being abandoned: the destructive sibling of `{{cmd}}sync`. It closes the pull request, deletes the remote branch, cancels the issue, stops the dev server `{{cmd}}server` started in this worktree, and runs the repo's own teardown (`cancel.after` hooks: a database branch, dev servers, a marker a worktree setup script reads). Every vendor-specific action goes through the repo's configured integrations (`{{cmd}}configure`). The local branch and working tree are left alone, for the person (or their workspace app's teardown) to remove.",
+    "Winds down a branch whose work is being abandoned: the destructive sibling of `{{cmd}}sync`. It closes the pull request, deletes the remote branch, cancels the issue, stops the dev server `{{cmd}}server` started in this worktree, and runs the repo's own teardown (`cancel.after` hooks: a database branch, dev servers, a marker a worktree setup script reads). Each step that has nothing to act on (no pull request, no remote branch, no issue) is skipped and said so; the teardown still runs. An issue already done or canceled stays as it is: cancel never undoes finished work. For a branch whose work is finished with nothing to merge, `{{cmd}}finish` cleans up instead (its `cleanup` mode runs `finish.cleanup`, else these same `cancel.after` hooks) without touching the issue. Every vendor-specific action goes through the repo's configured integrations (`{{cmd}}configure`). The local branch and working tree are left alone, for the person (or their workspace app's teardown) to remove.",
   invariants: [
     "**Invoking this command is the authorization for the cleanup.** Don't ask for a second confirmation. The one question it asks is which issue, if any, belongs to the branch when the branch never named one, and in `force` mode it asks nothing.",
     "**Act through the integrations' ops.** Pull requests and issues are reached only through the ops `configure.ts integrations` returns, run as given. Plain `git` is fine for the remote branch and everything local.",
     '**A failed read is not an absence.** A lookup that errors (sign-in, rate limit, network) stops the command before any write: mistaking it for "no pull request" could delete a branch out from under an open one.',
     "**Never touch the local branch or working tree:** no `git branch -D`, no switching branches, no reset or stash. Only what's remote, and what the repo's own hooks tear down.",
-    "**Change only the issue the branch names,** or one the person picks. An issue another pull request is attached to (open or merged) stays open, and one found only by its `> Branch:` line or a search is asked about, never changed in `force` mode.",
+    "**Change only the issue the branch names,** or one the person picks. An issue another pull request is attached to (open or merged) stays open, and one found only by its `> Branch:` line or a search is asked about, never changed in `force` mode. **Never undo finished work:** an issue already done (completed) or canceled is never moved, not to canceled and not back.",
     hooksInvariant("cancel", {
       afterPoint: true,
       extra: "--branch <branch> --pr <N>",
@@ -92,12 +92,12 @@ export const cancelFlow: Flow = devKit.defineFlow({
 > What it does, each only when it applies:
 >   - closes the pull request
 >   - deletes the remote branch
->   - cancels the issue the branch names (left open when another pull request, open or merged, is attached to it)
+>   - cancels the issue the branch names (left as it is when it's already done or canceled, and left open when another pull request, open or merged, is attached to it)
 >   - when the branch names no issue, looks for one (a \`> Branch:\` line naming the branch, then a search and create-tickets' ranking of recent issues) and asks which, if any, to cancel or mark done; \`force\` changes none of them
 >   - stops the dev server \`{{cmd}}server\` started in this worktree
->   - runs the repo's teardown (\`cancel.after\` hooks)
+>   - runs the repo's teardown (\`cancel.after\` hooks), even when there's nothing else to close
 >
-> It never deletes the local branch, switches branches, or touches the working tree. It refuses on the base branch (and the config's \`repo.protectedBranches\`), on a branch other branches are stacked on, and on a pull request that merged.`,
+> It never deletes the local branch, switches branches, or touches the working tree. It refuses on the base branch (and the config's \`repo.protectedBranches\`), on a branch other branches are stacked on, and on a pull request that merged (\`{{cmd}}finish\` cleans up after a merge). With nothing to land and the work finished, \`{{cmd}}finish\` is the one to run.`,
           next: null,
         },
       ],
@@ -143,14 +143,14 @@ export const cancelFlow: Flow = devKit.defineFlow({
 
 ### Gates
 
-In order. 1 to 3 refuse; 4 and 5 drop one action and carry on; 6 ends a close with nothing to do.
+In order. 1 to 3 refuse; 4 to 6 drop what has nothing to act on and carry on, so the teardown always runs.
 
 1. **The base branch:** \`<branch>\` is \`<base>\` or one of \`<protected>\`, or HEAD is detached: stop, \`Refusing to close <branch, or a detached HEAD>.\`
 2. **Stacked branches:** \`above\` is more than 0, or \`<children>\` isn't empty: stop, \`Refusing to close <branch>: <the larger of the two counts> branch(es) are stacked on it (<the children's URLs>). Closing it would leave their pull requests pointing at a deleted branch. Close or restack those first.\`
-3. **A merged pull request:** stop, \`Pull request <N> merged. cancel is for abandoning work, not finishing it; {{cmd}}sync remote closes out its issue.\`
-4. **Already closed:** a closed pull request isn't closed again; an issue already done or canceled isn't changed. Note each for the report.
+3. **A merged pull request:** stop, \`Pull request <N> merged. cancel is for abandoning work, not finishing it; {{cmd}}finish cleans up after a merge (it closes out the issue and runs the teardown).\`
+4. **Already closed:** a closed pull request isn't closed again. An issue whose state is already done (completed, in any of the tracker's done states) or canceled isn't changed: moving a done one to canceled would undo finished work, and cancel never does. Read the state from \`getIssue\`, never from the branch's history. Note each for the report.
 5. **Other work on the issue:** \`<otherPrs>\` isn't empty (a merged one counts: the issue may hold work that shipped): leave \`<issue>\` open, and say so.
-6. **Nothing to do:** no open pull request to close, no remote branch, no issue to change, and no \`<candidates>\`: print \`Nothing to close: no open pull request, no remote branch, and no issue to cancel.\` and stop. Without them, the repo's teardown still runs: when \`cancel.after\` has hooks, carry on to run them rather than stopping.
+6. **Nothing to close:** no open pull request to close, no remote branch, no issue to change, and no \`<candidates>\`: say \`Nothing to close: no open pull request, no remote branch, and no issue to cancel. Running the teardown only.\` and carry on. The dev server stop and the repo's teardown still run: a worktree with nothing to close can still hold a dev server, a database branch, or a marker.
 
 A close whose only action is deleting an orphaned remote branch is still a close.
 
@@ -221,11 +221,11 @@ Never delete the local branch, switch branches, or touch the working tree: that'
 
 Lead with anything that needs attention: a failed write, a failed teardown hook, commits on the remote branch that were thrown away (\`Discarded <remoteAhead> remote-only commit(s) on origin/<branch>.\`). Then one line per action, with its outcome:
 
-- **Pull request:** closed, already closed, none, or failed (and why).
+- **Pull request:** closed, already closed, none (skipped), or failed (and why).
 - **Remote branch:** deleted, already gone, none, or failed.
-- **Issue:** canceled or marked done (as a link), already done or canceled, left open (other pull requests attached, or a tracker at \`link\`), no issue changed (with the candidates' links when the person picked none, or \`force\` mode skipped the question), or none found.
+- **Issue:** canceled or marked done (as a link), already done or canceled (left as it is), left open (other pull requests attached, or a tracker at \`link\`), no issue changed (with the candidates' links when the person picked none, or \`force\` mode skipped the question), or none found.
 - **Dev server:** the dev server \`{{cmd}}server\` had started here, stopped (its \`pid\` and \`command\`), with any \`reaped\` ones; leave the line out when it stopped none.
-- **Teardown:** each \`cancel.after\` hook and how it went.
+- **Teardown:** each \`cancel.after\` hook and how it went; none configured, when it has none.
 - **Local:** \`<branch>\` and its working tree are still here; deleting them is the person's call.`,
           next: null,
         },
