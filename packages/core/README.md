@@ -122,6 +122,7 @@ The Codex file gets a `name:` frontmatter with the usage line, `# $acme:deploy`,
 | `{{branches}}` / `{{branches:prompt}}` / `{{whens}}` | User-choice options and runtime routing lines, each with its destination |
 | `{{tool:id}}` / `{{command:id}}` | Tool name with the host's prefix / command invocation |
 | `{{flow:id}}` | Another flow, for prose that runs it: its skill, or on a base target its file |
+| `{{file:path}}` | A file the plugin ships beside its skills (a script, a reference), as `{{pluginRoot}}/path`; `flowFiles` and `missingFlowFiles` check it exists |
 | `{{table:name:cols}}` / `{{list:name:col}}` | Tabular data from `flow.tables` |
 | `{{argsToken}}` and target tokens | Defined by the target (preset tokens: `cmd`, `editor`, `pluginRoot`, `pluginDirLookup`, `askUser`, `askVerb`, `askVerbCap`, `askNoun`) |
 
@@ -199,6 +200,8 @@ createFlowKit({
 ## Keeping generated files in sync
 
 `writeGeneratedFiles(files, { rootDir })` writes only files whose content changed and returns `{ changed, unchanged }`. With `check: true` it writes nothing, so a CI step can fail when someone edits a flow without regenerating, or edits generated output by hand. Two flows writing to the same path is an error.
+
+Scripts and references a flow points to with `{{file:path}}` aren't generated, so `writeGeneratedFiles` can't see them go stale. `missingFlowFiles(flows, pluginDir)` lists each one the plugin doesn't have (`{ flowId, file }`); fail the build on any, alongside the check above.
 
 ## Status
 

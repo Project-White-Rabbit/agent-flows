@@ -75,6 +75,24 @@ export type Hook = {
    * a regex; only the lines it matches go to the reviewer.
    */
   findings?: string
+  /**
+   * Only with `run`, at `evaluate.scan`: a regex for the lines that are stop
+   * findings, which escalate like one whose first word is `STOP`. They go to
+   * the reviewer whatever `findings` matches.
+   */
+  stopFindings?: string
+  /**
+   * Only with `run`, at `evaluate.scan`: a regex for lines that guide the
+   * review (which sections to read, how to split it) rather than find
+   * anything. They go to the reviewer apart from the findings.
+   */
+  guidance?: string
+  /**
+   * Only with `run`, at `evaluate.scan`: a regex whose first group is test
+   * files the change should run (space- or comma-separated), added to the
+   * tests `evaluate.tests` runs. Its lines aren't findings.
+   */
+  testFiles?: string
   prompt?: string
 }
 
@@ -90,6 +108,9 @@ export const HOOK_KEYS = [
   "timeout",
   "recheck",
   "findings",
+  "stopFindings",
+  "guidance",
+  "testFiles",
   "prompt",
 ] as const
 

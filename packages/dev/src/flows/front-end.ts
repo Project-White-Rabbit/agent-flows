@@ -5,6 +5,11 @@ import {
   type GeneratedFile,
 } from "@agent-flows/core"
 import {
+  type FlagAlias,
+  NOTES_SLOT,
+  wrapperNotes,
+} from "../commands/front-end.ts"
+import {
   BASE_PLUGIN,
   BASE_ROOT_VAR,
   CALLER_CMDS,
@@ -38,8 +43,18 @@ export interface FrontEndOptions {
   flows: readonly Flow[]
   /** The host the front end is a plugin for. Default `claude`. */
   host?: Host
-  /** Flow ids to leave out, e.g. ones the front end has its own version of. */
+  /**
+   * Flow ids to leave out: ones the front end has its own version of. Every
+   * wrapper sends the base's flows to the front end's own command for them.
+   */
   exclude?: readonly string[]
+  /** Flags the front end takes under its own names, by flow. */
+  aliases?: readonly FlagAlias[]
+  /**
+   * Write the notes slot in place of the front end's notes, for a template
+   * `front-end.ts write` fills in.
+   */
+  notesSlot?: boolean
   /** First line of every wrapper. */
   generatedNotice?: string
 }
@@ -111,6 +126,15 @@ function renderWrapper(
           description: description.replace(/\.$/, ""),
         })
   const file = `${flowsDir(host)}/${flow.id}/flow.md`
+  const notes = options.notesSlot
+    ? NOTES_SLOT
+    : wrapperNotes(
+        host,
+        options.plugin,
+        flow.id,
+        options.exclude ?? [],
+        options.aliases ?? [],
+      )
   const notice =
     options.generatedNotice ??
     `<!-- Generated: sends ${cmd}${flow.id} to the ${flow.id} flow in ${BASE_PLUGIN}. Do not edit by hand. -->`
@@ -133,7 +157,7 @@ This command's instructions are in the ${BASE_PLUGIN} plugin.
 2. **Check it's one this plugin can follow.** Its flow contract is the one the session start names, else the \`contract\` in \`<that directory>/flows/manifest.json\`. When it isn't ${FLOW_CONTRACT}, stop: ${options.plugin} is out of date for the installed ${BASE_PLUGIN}. Tell the user to run \`claude plugin update ${options.plugin}@${options.marketplace}\` and start a new session.
 3. **Follow the flow.** Read \`<that directory>/${file}\` with the Read tool and follow it to the end, as the caller \`${options.plugin}\` (its commands are \`${cmd}<name>\`), with these arguments: $ARGUMENTS
 
-   When \`echo "$${BASE_ROOT_VAR}"\` printed nothing, write that directory in place of \`$${BASE_ROOT_VAR}\` in every command the flow gives.
+   When \`echo "$${BASE_ROOT_VAR}"\` printed nothing, write that directory in place of \`$${BASE_ROOT_VAR}\` in every command the flow gives.${notes}
 `
   }
   const args = target.argsToken.startsWith("$")
@@ -146,7 +170,7 @@ This command's instructions are in the ${BASE_PLUGIN} plugin.
 2. **Check it's one this plugin can follow.** Read the \`contract\` in \`<that directory>/flows/manifest.json\`. When it isn't ${FLOW_CONTRACT}, stop: ${options.plugin} is out of date for the installed ${BASE_PLUGIN}. Tell the user to update the ${options.plugin} plugin (from ${options.marketplace}) and start a new session.
 3. **Follow the flow.** Read \`<that directory>/${file}\` with your file-reading tool and follow it to the end, as the caller \`${options.plugin}\` (its commands are \`${cmd}<name>\`), ${args}.
 
-   When \`echo "$${BASE_ROOT_VAR}"\` printed nothing, write that directory in place of \`$${BASE_ROOT_VAR}\` in every command the flow gives.
+   When \`echo "$${BASE_ROOT_VAR}"\` printed nothing, write that directory in place of \`$${BASE_ROOT_VAR}\` in every command the flow gives.${notes}
 `
 }
 

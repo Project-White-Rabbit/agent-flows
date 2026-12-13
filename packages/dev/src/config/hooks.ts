@@ -628,20 +628,45 @@ export function checkHooks(
         )
       }
     }
-    if (entry.findings !== undefined) {
+    for (const key of SCAN_PATTERNS) {
+      const value = entry[key]
+      if (value === undefined) {
+        continue
+      }
       if (point && !point.findings) {
         issues.push(
-          `${at}.findings is only for a point whose output is findings (evaluate.scan)`,
+          `${at}.${key} is only for a point whose output is findings (evaluate.scan)`,
         )
       } else if (entry.run === undefined) {
-        issues.push(`${at}.findings is only for a run command`)
-      } else if (!nonEmpty(entry.findings) || !validRegex(entry.findings)) {
-        issues.push(`${at}.findings must be a regular expression`)
+        issues.push(`${at}.${key} is only for a run command`)
+      } else if (!nonEmpty(value) || !validRegex(value)) {
+        issues.push(`${at}.${key} must be a regular expression`)
+      } else if (key === "testFiles" && captureGroups(value) === 0) {
+        issues.push(
+          `${at}.testFiles needs a group: its first one is the test files a line names`,
+        )
       }
     }
   }
   return issues
 }
+
+/**
+ * How many capturing groups a valid regex has, read from the regex itself
+ * rather than its text, so `\(`, `[(]`, and `(?:` aren't counted and `(?<name>`
+ * is: an alternative that matches the empty string leaves one slot per group.
+ */
+function captureGroups(pattern: string): number {
+  return (new RegExp(`${pattern}|`).exec("")?.length ?? 1) - 1
+}
+
+/** The regex fields a scan command (`evaluate.scan`) can sort its output by. */
+const SCAN_PATTERNS = [
+  "findings",
+  "stopFindings",
+  "guidance",
+  "testFiles",
+] as const
 
 function validRegex(source: string): boolean {
   try {

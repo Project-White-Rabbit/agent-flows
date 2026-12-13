@@ -1,3 +1,4 @@
+import { FILE_PLACEHOLDER, isPluginPath } from "./files.js"
 import {
   COMMAND_PLACEHOLDER_RE,
   collectCalledToolIds,
@@ -1262,6 +1263,18 @@ function applyFlowPlaceholders(
       target.flowRef?.(flowId) ?? `the \`{{cmd}}${flowId}\` skill`,
   )
 
+  // `{{file:path}}`: a file the plugin ships beside its skills (a script, a
+  // reference), at its path under the plugin root. `flowFiles` lists them,
+  // so a build can check each one exists.
+  result = result.replace(FILE_PLACEHOLDER, (_match, file: string) => {
+    if (!isPluginPath(file)) {
+      throw new Error(
+        `{{file:${file}}} in flow "${flow.id}" must be a path inside the plugin: no leading "/", no ".." segment`,
+      )
+    }
+    return `{{pluginRoot}}/${file}`
+  })
+
   // `{{step-ref:phase-id/step-id}}` — renders the step's `refName` (or `title`
   // if unset), a stable name for cross-phase prose references. Unlike
   // `{{step:...}}` it does NOT render a file-local number, so it needs no
@@ -2356,7 +2369,7 @@ function applyTokens(text: string, target: RenderTarget, flow: Flow): string {
   const leftovers = result.match(/\{\{[^}]+\}\}/g)
   if (leftovers) {
     throw new Error(
-      `Unresolved placeholder(s): ${leftovers.join(", ")}. Check spelling and namespace (flow:, step:, step-ref:, skill-ref:, dispatch-ref:, tool:, command:, table:, list:, branches, branches:).`,
+      `Unresolved placeholder(s): ${leftovers.join(", ")}. Check spelling and namespace (flow:, file:, step:, step-ref:, skill-ref:, dispatch-ref:, tool:, command:, table:, list:, branches, branches:).`,
     )
   }
 

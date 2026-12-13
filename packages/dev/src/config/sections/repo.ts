@@ -23,9 +23,19 @@ export const repo: SectionSpec = {
         hint: "branch names (`main`, `release/prod`)",
       },
     },
+    {
+      key: "attribution",
+      description:
+        "Whether commits and pull requests the flows write carry attribution (a `Co-Authored-By:` trailer, a generated-by line): `instructions` (the default), as the repo's agent instructions and the instructions the session runs under say; `none`, never, even when the session's instructions ask for it, for a repo whose rules forbid it",
+      example: "none",
+      pattern: {
+        regex: /^(instructions|none)$/,
+        hint: "`instructions` or `none`",
+      },
+    },
   ],
   lookup:
-    "`git symbolic-ref --short refs/remotes/origin/HEAD`, or ask. Set `protectedBranches` only when the agent instructions name a branch work must never land on directly (a production branch the base is promoted to)",
+    "`git symbolic-ref --short refs/remotes/origin/HEAD`, or ask. Set `protectedBranches` only when the agent instructions name a branch work must never land on directly (a production branch the base is promoted to), and `attribution` to `none` only when they forbid attribution on commits or pull requests",
   detect(ctx) {
     const head = ctx.git([
       "symbolic-ref",
