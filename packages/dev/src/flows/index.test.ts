@@ -624,6 +624,11 @@ describe("dev flows", () => {
       "First wait for every start still running",
     )
     const startWork = skill("start-work")
+    // Work in another repository starts by that repository's config.
+    expect(startWork).toContain('[--workspaces-repository "<name>"]')
+    expect(startWork).toMatch(
+      /`config=own`: its own\. Run `node "[^"]+\/configure\.ts" integrations workspaces --repository "<path>"`/,
+    )
     // Starts running at once keep their files apart and open one at a time.
     expect(startWork).toContain("plus `/<name>` with `--run <name>`")
     expect(startWork).toMatch(

@@ -16,6 +16,7 @@ import {
   branchFromDescription,
   withoutLinkLines,
 } from "../config/branch-line.ts"
+import { getAt } from "../config/config.ts"
 import { plainDocumentLinks } from "../config/links.ts"
 import {
   DATE_TOKENS,
@@ -28,7 +29,7 @@ import {
   WORKSPACE_NAME_PLACEHOLDER,
 } from "../config/sections/tickets.ts"
 import { worktreePaths } from "../integrations/worktree/spec.ts"
-import { repoRoot } from "./configure.ts"
+import { repoRoot, repositoryConfig } from "./configure.ts"
 import {
   type Flags,
   isMain,
@@ -809,8 +810,9 @@ export function gitWorktrees(porcelain: string): Workspace[] {
   })
 }
 
-function listWorktrees(): Workspace[] {
-  const result = run("git", ["worktree", "list", "--porcelain"])
+/** The branches checked out in this repo's worktrees, or in those of the one at `cwd`. */
+function listWorktrees(cwd?: string): Workspace[] {
+  const result = run("git", ["worktree", "list", "--porcelain"], cwd)
   return result.status === 0 ? gitWorktrees(result.stdout) : []
 }
 
@@ -1064,24 +1066,97 @@ export function describeRepository(pick: RepositoryPick): string {
   return ` repo="${pick.repository.name}" from=${pick.from}${here}`
 }
 
-const SWITCHES = new Set([
-  "no-linked",
-  "section-by-rank",
-  "no-section",
-  "workspaces-repository",
-  "yes",
-])
+/**
+ * The repository `name` gives: the one called that, else the only one whose
+ * remote or path it fits (`web` for `acme/web`).
+ */
+export function findRepository(
+  name: string,
+  repositories: Repository[],
+): Repository {
+  const key = name.trim().toLowerCase()
+  const exact = repositories.filter((r) => r.name.trim().toLowerCase() === key)
+  const found =
+    exact.length > 0
+      ? exact
+      : repositories.filter((r) => repositoryKeys(r).includes(key))
+  if (found.length !== 1) {
+    throw new UsageError(
+      `${found.length === 0 ? "no repository is" : "more than one repository is"} named \`${name}\` (there are: ${repositories.map((r) => r.name).join(", ")})`,
+    )
+  }
+  return found[0]
+}
+
+/** Where new workspaces open, and whose config says how work starts there. */
+export type Target = {
+  name: string
+  /** Its checkout on this machine. */
+  path?: string
+  /** It's the repository this session runs in. */
+  here: boolean
+  /** The checkout whose config applies: its own, or this one's. */
+  configRoot: string
+  /** Why this repository's config stands in for its own. */
+  problem?: string
+  /** What its own config branches from; undefined for its default branch. */
+  base?: string
+}
+
+/**
+ * The repository `--workspaces-repository` names, with its own config when
+ * its checkout has a valid one, else this repository's (at `root`). The base
+ * branch never falls back that way: this one's says nothing about another.
+ */
+export function targetOf(
+  name: string,
+  repositories: Repository[],
+  root: string,
+): Target {
+  if (repositories.length === 0) {
+    return {
+      name,
+      here: false,
+      configRoot: root,
+      problem: "no repositories were listed to find its checkout in",
+    }
+  }
+  const found = findRepository(name, repositories)
+  const read = repositoryConfig(found.current ? root : found.path)
+  const own = "config" in read
+  const base = own ? getAt(read.config, "repo.baseBranch") : undefined
+  return {
+    name: found.name,
+    ...(found.path ? { path: found.path } : {}),
+    here: found.current === true,
+    configRoot: own ? read.root : root,
+    ...(own ? {} : { problem: read.problem }),
+    ...(typeof base === "string" ? { base } : {}),
+  }
+}
+
+export function describeTarget(target: Target): string {
+  const at = target.path ? `"${target.path}"` : "none"
+  const why = target.problem ? ` reason=${JSON.stringify(target.problem)}` : ""
+  const here = target.here ? " here" : ""
+  return `REPOSITORY "${target.name}" path=${at} config=${target.problem ? "this" : "own"} base=${target.base ?? "default"}${here}${why}`
+}
+
+const SWITCHES = new Set(["no-linked", "section-by-rank", "no-section", "yes"])
 
 type Args = Flags
 
-/** The priorities' names: `--ranks`, else the config's `tickets.ranks`, else the defaults. */
-function ranksOf(args: Args): string[] {
+/**
+ * The priorities' names: `--ranks`, else `tickets.ranks` in the config at
+ * `root`, else the defaults.
+ */
+function ranksOf(args: Args, root = repoRoot()): string[] {
   const ranks = args
     .get("ranks")
     ?.split(",")
     .map((r) => r.trim())
   if (!ranks) {
-    return readRules(repoRoot()).ranks ?? DEFAULT_RANKS
+    return readRules(root).ranks ?? DEFAULT_RANKS
   }
   const problem = ranksProblem(ranks)
   if (problem) {
@@ -1090,8 +1165,11 @@ function ranksOf(args: Args): string[] {
   return ranks
 }
 
-/** The section flags, of which at most one is given. */
-function placement(args: Args): StartOptions {
+/**
+ * The section flags, of which at most one is given, with the names the config
+ * at `root` gives workspaces and priorities.
+ */
+function placement(args: Args, root = repoRoot()): StartOptions {
   const given = ["section", "section-by-rank", "no-section"].filter((f) =>
     args.has(f),
   )
@@ -1101,19 +1179,43 @@ function placement(args: Args): StartOptions {
   return {
     section: args.has("no-section") ? null : args.get("section"),
     byRank: args.has("section-by-rank"),
-    ranks: ranksOf(args),
-    workspaceName: readRules(repoRoot()).workspaceName,
+    ranks: ranksOf(args, root),
+    workspaceName: readRules(root).workspaceName,
   }
+}
+
+/** The entries of `repositories` that have a name. */
+function namedRepositories(repositories: Repository[] = []): Repository[] {
+  return repositories.filter(
+    (r) => typeof r?.name === "string" && r.name.trim() !== "",
+  )
 }
 
 function plan(args: Args): void {
   const file = requiredFlag(args, "input")
-  const input = readJson<{ tickets?: Ticket[]; workspaces?: Workspace[] }>(file)
+  const input = readJson<{
+    tickets?: Ticket[]
+    workspaces?: Workspace[]
+    repositories?: Repository[]
+  }>(file)
+  const target = args.has("workspaces-repository")
+    ? targetOf(
+        requiredFlag(args, "workspaces-repository"),
+        namedRepositories(input.repositories),
+        repoRoot(),
+      )
+    : undefined
+  const elsewhere = target !== undefined && !target.here
   const options = {
-    ...placement(args),
-    otherRepository: args.has("workspaces-repository"),
+    ...placement(args, target?.configRoot),
+    otherRepository: elsewhere,
   }
-  const workspaces = [...(input.workspaces ?? []), ...listWorktrees()]
+  const workspaces = [
+    ...(input.workspaces ?? []),
+    ...listWorktrees(),
+    ...(elsewhere && target.path ? listWorktrees(target.path) : []),
+  ]
+  const heading = target ? [describeTarget(target)] : []
   const prompts =
     args.get("prompts") ?? path.join(path.dirname(file), "prompts")
   if (args.has("title")) {
@@ -1125,7 +1227,7 @@ function plan(args: Args): void {
     const title = requiredFlag(args, "title")
     const start = planUntracked(title, workspaces, options)
     if (start.action !== "start") {
-      console.log(describeUntracked(start))
+      console.log([...heading, describeUntracked(start)].join("\n"))
       return
     }
     const notes = args.get("notes")
@@ -1135,7 +1237,7 @@ function plan(args: Args): void {
       prompt,
       untrackedPrompt(title, notes ? fs.readFileSync(notes, "utf8") : ""),
     )
-    console.log(describeUntracked(start, prompt))
+    console.log([...heading, describeUntracked(start, prompt)].join("\n"))
     return
   }
   const lines = (input.tickets ?? []).map((ticket) => {
@@ -1148,7 +1250,7 @@ function plan(args: Args): void {
     fs.writeFileSync(prompt, agentPrompt(start.ticket))
     return describeStart(start, prompt)
   })
-  console.log(lines.join("\n"))
+  console.log([...heading, ...lines].join("\n"))
 }
 
 function reuse(args: Args): void {
@@ -1248,9 +1350,7 @@ function list(args: Args): void {
   if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) {
     throw new UsageError("--limit takes a whole number above 0")
   }
-  const repositories = (input.repositories ?? []).filter(
-    (r) => typeof r?.name === "string" && r.name.trim() !== "",
-  )
+  const repositories = namedRepositories(input.repositories)
   const mapping = projectRepositories(rules.repositories ?? [])
   const shown = all
     .filter((i) => !priorities || priorities.includes(i.priority ?? "none"))
@@ -1354,7 +1454,7 @@ function unlock(args: Args): void {
 const USAGE = `Usage: work.ts <command>
 
   plan --input <file> [--section <name> | --section-by-rank | --no-section]
-       [--workspaces-repository] [--ranks <names>] [--prompts <dir>]
+       [--workspaces-repository <name>] [--ranks <names>] [--prompts <dir>]
        [--title "<title>" [--notes <file>]]
                   Decide each ticket in <file> ({"tickets": [...], "workspaces":
                   [...]}) against the open workspaces and this repo's git
@@ -1373,8 +1473,20 @@ const USAGE = `Usage: work.ts <command>
                   {title:N} and {category:N} (cut to N
                   characters, at a word when one ends in reach)). Without a
                   placement flag, a workspace goes in the section of the one
-                  this session runs in, or none; with --workspaces-repository (the
-                  workspaces open in another repository), in none.
+                  this session runs in, or none.
+                  With --workspaces-repository, the workspaces open in another
+                  repository, the one of "repositories" in <file> (the
+                  workspaces integration's, as for list) <name> gives: names
+                  and ranks come from the config in its checkout, its git
+                  worktrees count too, and without a placement flag a
+                  workspace goes in no section. A first line says so:
+                    REPOSITORY "<name>" path=<"path"|none> config=<own|this>
+                          base=<branch|default> [here] [reason="<why>"]
+                  config=this when this repo's config stands in for it, and
+                  why (no checkout, no config there, an invalid one);
+                  base is its config's repo.baseBranch, or default for its
+                  default branch; here when it's this repository after all,
+                  planned as without the flag.
                   With --title, plans one new workspace for work with no
                   ticket (<file> gives only "workspaces"), named <title> on
                   a branch from it, its agent's prompt the title and the
@@ -1453,7 +1565,7 @@ const USAGE = `Usage: work.ts <command>
 
 --ranks names the priorities ${PRIORITIES.join(", ")}, in that order, for
 sections, TICKET lines, and --priority (default: the config's tickets.ranks,
-else ${DEFAULT_RANKS.join(", ")}). Exits ${USAGE_EXIT} on bad arguments or input.`
+with plan --workspaces-repository that repository's, else ${DEFAULT_RANKS.join(", ")}). Exits ${USAGE_EXIT} on bad arguments or input.`
 
 const SUBCOMMANDS: Record<string, (args: Args) => void> = {
   plan,
