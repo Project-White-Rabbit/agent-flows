@@ -57,6 +57,23 @@ describe("superset workspaces adapter", () => {
     ])
   })
 
+  it("names the project of a workspace in another repository", () => {
+    const rows = list(
+      ws("a", { projectName: "web" }),
+      ws("b", { projectId: "p-api", projectName: "api" }),
+      ws("c", { projectId: "p-old" }),
+    )
+    expect(
+      workspacesIn(rows, { project: "p-web" }).map((r) => r.repository),
+    ).toEqual([null, "api", "p-old"])
+    // Asked for by name, the project it was asked about is another one.
+    expect(
+      workspacesIn(rows, { project: "p-api", elsewhere: true }).map(
+        (r) => r.repository,
+      ),
+    ).toEqual(["web", "api", "p-old"])
+  })
+
   it("drops archived workspaces and prints the rows start.json takes", () => {
     expect(
       workspacesIn(
@@ -76,6 +93,7 @@ describe("superset workspaces adapter", () => {
         branch: "sam/a",
         section: "p0",
         current: false,
+        repository: null,
       },
     ])
   })

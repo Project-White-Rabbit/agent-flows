@@ -170,7 +170,7 @@ export const CAPABILITIES: CapabilitySpec[] = [
       "Open a branch in a workspace of its own, with a coding agent already working on it",
     ops: {
       workspaces:
-        "Every open (not archived) workspace of this repository, or of <repository> when one is given (another repository the integration manages, by name): each with its id, name, branch, and sidebar section (none when it has none), and whether this session runs in it",
+        "Every open (not archived) workspace of this repository, or of <repository> when one is given (another repository the integration manages, by name): each with its id, name, branch, and sidebar section (none when it has none), and whether this session runs in it; for one in another repository, that repository's name, and the issue the integration links to it, when it links one",
       repositories:
         '`[{"name", "remote", "path", "current"}]`, as JSON: every repository the integration manages on this machine (what some call a project), this one included. `name` is what <repository> takes for it, `remote` its origin as `<host>/<owner>/<repo>` (null when it has none), `path` its main checkout (null when it has none here), and `current` true for this repository',
       renameWorkspace:
