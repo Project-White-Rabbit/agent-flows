@@ -360,6 +360,69 @@ describe("configure.ts (as a script)", () => {
     ])
   })
 
+  it("fills ops with another repository's values for work opened there", () => {
+    init()
+    const write = (sections: object) =>
+      run(
+        ["write"],
+        JSON.stringify({
+          sections: { repo: { baseBranch: "main" }, ...sections },
+        }),
+      )
+    write({
+      "integrations.worktree": { directory: "../here", agent: "claude" },
+    })
+    const here = dir as string
+    const there = fs.mkdtempSync(path.join(os.tmpdir(), "agent-flows-other-"))
+    execFileSync("git", ["-C", there, "init", "-q"])
+    const read = () => {
+      const out = json(
+        run(["integrations", "workspaces", "--repository", there]),
+      )
+      return {
+        op: out.integrations.workspaces[0].ops.createWorkspace.cli as string,
+        values: out.integrations.workspaces[0].values,
+        repository: out.repository,
+      }
+    }
+    try {
+      // No config there: this repo's values, and why.
+      expect(read()).toMatchObject({
+        values: { directory: "../here", agent: "claude" },
+        repository: {
+          valuesFor: [],
+          problem: "it has no .agent-flows/config.json",
+        },
+      })
+      // A config without the integration: still this repo's, with no problem.
+      dir = there
+      write({})
+      dir = here
+      expect(read()).toMatchObject({
+        values: { directory: "../here" },
+        repository: { valuesFor: [] },
+      })
+      dir = there
+      write({ "integrations.worktree": { directory: "../there" } })
+      dir = here
+      const own = read()
+      // What it leaves out is its default, not this repo's value.
+      expect(own.values).toEqual({ directory: "../there" })
+      expect(own.op).toContain("../there/<branch>")
+      expect(own.repository).toEqual({ valuesFor: ["worktree"] })
+      // Without the flag, nothing changes.
+      const plain = json(run(["integrations", "workspaces"]))
+      expect(plain.repository).toBeUndefined()
+      expect(plain.integrations.workspaces[0].values.directory).toBe("../here")
+      expect(
+        run(["integrations", "workspaces", "--repository"]).stderr,
+      ).toContain("--repository needs the path of a checkout")
+    } finally {
+      dir = here
+      fs.rmSync(there, { recursive: true, force: true })
+    }
+  })
+
   it("sends flows to configure for a capability with no integration, unless optional", () => {
     init()
     run(

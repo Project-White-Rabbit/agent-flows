@@ -56,7 +56,7 @@ import {
   writeLocal,
 } from "../config/local.ts"
 import { SECTIONS } from "../config/sections/index.ts"
-import type { SectionSpec } from "../config/types.ts"
+import type { IntegrationSpec, SectionSpec } from "../config/types.ts"
 import { type LoadedAdapter, loadAdapters } from "../integrations/adapters.ts"
 import { INTEGRATIONS } from "../integrations/index.ts"
 import { isMain, printJson, readStdin, run, runMain } from "./lib.ts"
@@ -198,6 +198,70 @@ export function loadConfig(root: string): Loaded {
   }
 }
 
+/** Another repository's config, or why this one's stands in for it. */
+export type RepositoryConfig =
+  | { root: string; config: RawConfig }
+  | { root?: string; problem: string }
+
+/**
+ * The config of the repository whose checkout on this machine is `checkout`,
+ * read as its own flows read it (this machine's override included), or why it
+ * can't be: there's no checkout here, or no valid config in it.
+ */
+export function repositoryConfig(checkout?: string | null): RepositoryConfig {
+  if (!checkout) {
+    return { problem: "it has no checkout on this machine" }
+  }
+  if (!fs.existsSync(checkout)) {
+    return { problem: `its checkout ${checkout} doesn't exist` }
+  }
+  const root = repoRoot(checkout)
+  const loaded = loadConfig(root)
+  if (loaded.config) {
+    return { root, config: loaded.config }
+  }
+  return {
+    root,
+    problem: loaded.exists
+      ? `its ${CONFIG_PATH} is invalid: ${loaded.issues.join("; ")}`
+      : `it has no ${CONFIG_PATH}`,
+  }
+}
+
+/**
+ * `config` with the fields of each of `specs` taken from `theirs`, another
+ * repository's config, where it configures that integration too (`used`): the
+ * agent new workspaces start, where worktrees go. Which integrations there
+ * are, what they're used for, a custom one's definition, and the values this
+ * machine supplies for this repository stay this config's.
+ */
+export function withValuesOf(
+  config: RawConfig,
+  theirs: RawConfig,
+  specs: IntegrationSpec[],
+): { config: RawConfig; used: string[] } {
+  const out = structuredClone(config)
+  const used: string[] = []
+  for (const spec of specs) {
+    const mine = getAt(out, spec.path)
+    const other = getAt(theirs, spec.path)
+    if (!isRecord(mine) || !isRecord(other)) {
+      continue
+    }
+    for (const { key } of spec.fields) {
+      if (spec.machine?.keys.includes(key)) {
+        continue
+      }
+      delete mine[key]
+      if (other[key] !== undefined) {
+        mine[key] = other[key]
+      }
+    }
+    used.push(spec.path)
+  }
+  return { config: out, used }
+}
+
 /** Every path `get` accepts: containers, sections, and their fields. */
 export function knownPaths(registry: SectionSpec[] = SECTIONS): Set<string> {
   const out = new Set<string>()
@@ -315,10 +379,19 @@ function readPath(config: RawConfig, path: string): unknown {
  * Print every configured integration for each capability, with its values and
  * ops. A capability with none is `"configured": false` (exit 2) unless
  * `--optional`, where the flow can carry on without it and gets an empty list.
+ * `--repository <checkout>` fills the ops with that repository's values (see
+ * `withValuesOf`), for work opened there.
  */
 async function integrations(root: string, args: string[]): Promise<void> {
   const optional = args.includes("--optional")
-  const names = args.filter((a) => a !== "--optional")
+  const at = args.indexOf("--repository")
+  const checkout = at < 0 ? undefined : args[at + 1]
+  if (at >= 0 && (!checkout || checkout.startsWith("--"))) {
+    throw new Error("--repository needs the path of a checkout")
+  }
+  const names = args.filter(
+    (a, i) => a !== "--optional" && (at < 0 || (i !== at && i !== at + 1)),
+  )
   if (names.length === 0) {
     throw new Error(
       "integrations needs at least one capability, e.g. `integrations sourceControl`",
@@ -330,18 +403,23 @@ async function integrations(root: string, args: string[]): Promise<void> {
       `unknown capability(s): ${unknown.join(", ")} (known: ${CAPABILITIES.map((c) => c.id).join(", ")})`,
     )
   }
-  const config = requireConfig(root)
-  if (!config) {
+  const own = requireConfig(root)
+  if (!own) {
     return
   }
   // Probe only what's configured for the capabilities asked about.
   const ids = names.map((name) => (findCapability(name) as { id: string }).id)
-  const all = integrationsFor(config)
+  const all = integrationsFor(own)
   const configured = all.filter(
     (spec) =>
-      getAt(config, spec.path) !== undefined &&
+      getAt(own, spec.path) !== undefined &&
       ids.some((id) => id in spec.provides),
   )
+  const other = checkout ? repositoryConfig(checkout) : undefined
+  const { config, used } =
+    other && "config" in other
+      ? withValuesOf(own, other.config, configured)
+      : { config: own, used: [] }
   const access = await probeAll(
     configured,
     systemProbe(),
@@ -398,6 +476,14 @@ async function integrations(root: string, args: string[]): Promise<void> {
     integrations: Object.fromEntries(
       resolved.map(([id, r]) => [id, r.configured]),
     ),
+    ...(other
+      ? {
+          repository: {
+            valuesFor: used.map((p) => p.slice("integrations.".length)),
+            ...("problem" in other ? { problem: other.problem } : {}),
+          },
+        }
+      : {}),
     // A broken adapter file costs only its adapters; the ops still have the
     // other variants.
     ...(adapterIssues.length > 0 ? { warnings: adapterIssues } : {}),
@@ -727,12 +813,18 @@ const HELP = `Usage: configure.ts <command>
                   it), in the repo's git dir: shared by its worktrees, never
                   committed. Never the token itself. Flows and adapters read
                   the token from there.
-  integrations <capability>... [--optional]
+  integrations <capability>... [--optional] [--repository <checkout>]
                   Print {"integrations": {"<capability>": [...]}}: every
                   configured integration providing it (one per instance), with
                   its values and ops. The ones this session runs inside (a
                   workspace app's terminal or worktree) come first, marked
-                  "here": true.
+                  "here": true. With --repository (the path of another
+                  repository's checkout), the ops are filled with the values
+                  that repository's config gives each integration (its agent,
+                  its worktree directory), for work opened there; which
+                  integrations there are stays this repo's. "repository" then
+                  has "valuesFor", the integrations whose values are that
+                  repository's, and the "problem" when its config can't be read.
                   Exits ${NOT_CONFIGURED_EXIT} with {"configured": false} when the config is
                   missing or invalid, or (without --optional) a capability has
                   no integration.

@@ -20,6 +20,9 @@ const INPUT_EXAMPLE = `{
   ],
   "workspaces": [
     { "integration": "<integration or instance>", "id": "...", "name": "...", "branch": "...", "section": "<section, or null>", "current": false }
+  ],
+  "repositories": [
+    { "name": "<as --workspaces-repository takes it>", "remote": "<host>/<owner>/<repo>, or null", "path": "<its main checkout, or null>", "current": false }
   ]
 }`
 
@@ -46,7 +49,7 @@ export const startWorkFlow: Flow = devKit.defineFlow({
     configure: CONFIGURE_GET_AND_INTEGRATIONS,
     work: {
       description:
-        "`plan` decides which tickets to start, on which branch, and writes each agent's prompt; `branch-line` adds a `> Branch:` line to a description; `lock` and `unlock` take and release the repo's lock on opening workspaces",
+        "`plan` decides which tickets to start, on which branch, and by which repository's config, and writes each agent's prompt; `branch-line` adds a `> Branch:` line to a description; `lock` and `unlock` take and release the repo's lock on opening workspaces",
       args: "<subcommand>",
     },
     tickets: {
@@ -65,7 +68,9 @@ export const startWorkFlow: Flow = devKit.defineFlow({
 
 Workspaces open through the repo's configured workspaces integration (\`{{cmd}}configure workspaces\`): a workspace app that starts the agent itself, or plain git worktrees, where you hand the person the command that starts it. Issues are read and moved through the configured issue tracker, when there is one.
 
-Invoking it is the go-ahead, so it asks nothing before filing or starting, except what only the person can answer (create-tickets' open questions). \`--confirm\` brings the question back: one look at what will be filed and started, and one yes for all of it. The \`work.ts\` command decides which issues to start and on which branch; you read the issues and workspaces, run the ops, and report.`,
+Invoking it is the go-ahead, so it asks nothing before filing or starting, except what only the person can answer (create-tickets' open questions). \`--confirm\` brings the question back: one look at what will be filed and started, and one yes for all of it. Work opened in another repository (\`--workspaces-repository\`) starts the way that repository's config says: its workspace names, priority names, base branch, and agent. Which issues there are, where they're filed, and how they change stay this repository's.
+
+The \`work.ts\` command decides which issues to start and on which branch; you read the issues and workspaces, run the ops, and report.`,
   invariants: [
     "**Act through the integrations' ops.** Issues are read and updated, and workspaces listed and opened, only through the ops `configure.ts integrations` returns, run as given.",
     "**Never start an issue twice.** An issue with a workspace on its branch, in any workspaces integration or any git worktree of this repo, gets no new one.",
@@ -119,8 +124,10 @@ already working on it, without asking first.
   - --workspaces <entry>: opens them with that workspaces integration (its
     instance or integration name), when the repo configured more than one
   - --workspaces-repository <name>: opens them in another repository the
-    workspaces integration manages (what some call a project), on its
-    default branch, for work tracked here that lands there
+    workspaces integration manages (what some call a project), for work
+    tracked here that lands there. They are named, branched, and started
+    the way that repository's .agent-flows/config.json says, or, when it
+    has none (or no checkout here), this one's, from its default branch
   - --yes: the caller already has the go-ahead; never asks, even with
     --confirm
   - --run <name>: keeps this run's files apart from other runs', so
@@ -141,6 +148,7 @@ integration (a workspace app, or plain git worktrees); set it up with
           body: `1. **Flags.** Take \`--start-only\`, \`--reuse\`, \`--no-ticket\`, \`--confirm\`, \`--section <name>\`, \`--section-by-rank\`, \`--no-section\`, \`--workspaces <entry>\`, \`--workspaces-repository <name>\`, \`--yes\`, and \`--run <name>\` out of \`{{argsToken}}\`, and keep them for the later steps. ${UNKNOWN_FLAGS} Read plain words the same way: "don't file anything" or "only start them" is \`--start-only\`; "ask me first" is \`--confirm\`; "do it here", "in this workspace", or "reuse this worktree" is \`--reuse\`; "no ticket" or "don't file it" is \`--no-ticket\`, and "just rename this" is \`--no-ticket --reuse\`; "put them in Bugs" is \`--section Bugs\`; "open it in the web repo" or "in the <name> repository" is \`--workspaces-repository <name>\`; "sort them into sections by priority" is \`--section-by-rank\`. "Just file them" means this isn't the command: run \`{{cmd}}create-tickets\` with the notes instead, and stop. When more than one of the three section flags is there, say only one can be given, and stop. \`--no-ticket\` can't be combined with issue ids, \`--start-only\`, or \`--section-by-rank\` (there's no issue to rank), and \`--reuse\` can't be combined with \`--workspaces-repository\` (this workspace is in this repository): say so and stop. \`--yes\` means the caller (such as \`{{cmd}}start-ticket-queue\`) already has the person's go-ahead: ignore \`--confirm\` and ask nothing.
 2. **Integrations.** \`{{command:configure}} integrations workspaces\`, \`{{command:configure}} integrations issueTracker --optional\` (with \`--reuse\`, also \`{{command:configure}} integrations stacking --optional\`: its first entry, if any, renames the branch) and \`{{command:configure}} get repo.baseBranch\`. ${REQUIRE_CONFIG} ${USE_INTEGRATIONS}
    - New workspaces open with the \`workspaces\` entry \`--workspaces\` names (by \`instance\` or \`integration\`), else the first one: the entry this session runs in (\`"here": true\`, listed first), so a repo set up in more than one workspace app opens new workspaces in the app it's being worked in. Every \`workspaces\` entry is read for workspaces already open.
+   - **With \`--workspaces-repository <name>\`,** run that entry's \`repositories\` op now, before filing anything, and find the repository: the one with that \`name\`, else the only one whose remote's or path's last part is it. When there is none, or more than one, say which there are and stop. From here on \`<name>\` is its \`name\`, and \`<repository>\` in an op is that name. When it's \`current\`, it's this repository: say so, and go on as without the flag. When no variant of the op works here, go on with the name as given.
    - An issue belongs to the \`issueTracker\` entry whose \`issueRef\` it matches. Only an entry at \`level\` \`track\` gets its issues' branch line and state changed; at \`link\` they are only read.
    - **No issue tracker** (\`issueTracker\` is an empty list): there is no issue to read or file, so the work goes untracked. Issue ids or \`--start-only\` can't run without one: say the repo has no issue tracker, that \`{{cmd}}configure issueTracker\` adds one, and that \`{{cmd}}start-work --no-ticket <notes>\` opens a workspace on the work without an issue, and stop. Otherwise go on as \`--no-ticket\` without asking, and say in the report that no issue was filed because no issue tracker is configured, and that \`{{cmd}}configure issueTracker\` adds one.
 3. **Where its files go:** \`<dir>\` is ${flowDir("start-work")}, plus \`/<name>\` with \`--run <name>\`, so runs going at once don't write over each other's files (create it), and create-tickets' plans are in ${flowDir("create-tickets")}.
@@ -160,25 +168,31 @@ integration (a workspace app, or plain git worktrees); set it up with
           id: "plan",
           kind: "action",
           title: "Decide what starts",
-          commandCalls: ["work"],
+          commandCalls: ["work", "configure"],
           body: `1. **Read each issue** with its tracker entry's \`getIssue\` op, and **every open workspace** with each \`workspaces\` entry's \`workspaces\` op (with \`--workspaces-repository\`, also the chosen entry's \`workspaces\` op with \`<repository>\`, so an issue already open there isn't started twice). Write them to \`<dir>/start.json\`:
 
    \`\`\`json
    ${INPUT_EXAMPLE.split("\n").join("\n   ")}
    \`\`\`
 
-   ${STAGES}; \`category\` is the one of its labels in the set the agent instructions or the tracker entry's \`values.labels\` give (with no set, its only label), else \`null\`; \`dueDate\` is its due date, or \`null\`; \`branchName\` is the branch the tracker suggests for it, or \`null\`. An issue \`getIssue\` doesn't find is \`"missing": true\`. A workspace's \`section\` is \`null\` when it has none, and \`current\` is true for the one this session runs in. When no variant of a \`workspaces\` op works here, leave its workspaces out and say so: \`work.ts\` still checks this repo's git worktrees.
+   ${STAGES}; \`category\` is the one of its labels in the set the agent instructions or the tracker entry's \`values.labels\` give (with no set, its only label), else \`null\`; \`dueDate\` is its due date, or \`null\`; \`branchName\` is the branch the tracker suggests for it, or \`null\`. An issue \`getIssue\` doesn't find is \`"missing": true\`. A workspace's \`section\` is \`null\` when it has none, and \`current\` is true for the one this session runs in. When no variant of a \`workspaces\` op works here, leave its workspaces out and say so: \`work.ts\` still checks this repo's git worktrees. \`repositories\` is what the \`repositories\` op printed, with \`--workspaces-repository\` only; leave it out otherwise, or when the op didn't work.
 2. **Decide.** Run it with the section flag when one was given:
 
    \`\`\`bash
-   {{command:work}} plan --input <dir>/start.json [--section "<name>" | --section-by-rank | --no-section] [--workspaces-repository] [--ranks <names>]
+   {{command:work}} plan --input <dir>/start.json [--section "<name>" | --section-by-rank | --no-section] [--workspaces-repository "<name>"] [--ranks <names>]
    \`\`\`
 
-   ${RANKS}. Pass \`--workspaces-repository\` with \`--workspaces-repository <name>\`: without a section flag, a workspace in another repository then goes in no section, since this one's sections aren't that repository's. It writes nothing to any tracker. Exit code 2 is bad input: fix \`start.json\` and run it again. It prints one line per issue:
+   ${RANKS}. It writes nothing to any tracker. Exit code 2 is bad input: fix \`start.json\` and run it again. It prints one line per issue:
    - \`START\`: a new workspace named \`name\` (the config's \`tickets.workspaceName\` filled in) on \`branch\` (\`exact=yes\` when the issue's own \`> Branch:\` line named it; \`no\` lets the integration put it under its prefix), in \`section\`, with the agent's prompt in \`prompt\`. \`state=move\` means the issue hasn't started yet, so it moves to in progress.
    - \`EXISTS\`: a workspace is already on the issue's branch. \`branch-line=add\` means the issue has no \`> Branch:\` line yet, and \`state=move\` that it moves to in progress.
    - \`SKIP\`: done, canceled, or not found.
-   **With \`--reuse\`,** run \`{{command:work}} reuse --input <dir>/start.json [--section "<name>" | --section-by-rank | --no-section] [--ranks <names>]\` instead, with the one issue. **With \`--no-ticket\`,** there are no issues to read: read only the workspaces, and write them to \`<dir>/start.json\` with no \`tickets\`. Then, for each piece of work, \`{{command:work}} plan --input <dir>/start.json --title "<title>" --notes <its notes file> [--section "<name>" | --no-section] [--workspaces-repository]\`. It prints a \`START\` line as above with the title in place of the issue (\`state=keep\`, since there's no issue to move), or \`EXISTS\` when a workspace is already on that branch. **With \`--no-ticket --reuse\`,** run \`{{command:work}} reuse --title "<title>" [--section "<name>" | --no-section]\` instead. Neither \`reuse\` changes anything yet. Each prints a \`REUSE\` line: this workspace's branch now and the one it becomes (\`->\`), its new \`name\`, its \`section\` (\`keep\` without a section flag), and for an issue, \`branch-line\` and \`state\` as for \`EXISTS\`. An issue may instead print \`EXISTS\` (another workspace is already on it: report it and stop) or \`SKIP\`.
+
+   **With \`--workspaces-repository\`,** it reads that repository's own config from its checkout (so "the config" and "the repo's agent instructions" above, for \`--ranks\` too, are that repository's, never this one's), and without a section flag the workspaces go in no section, since this one's sections aren't that repository's. A first line says which config applies: \`REPOSITORY "<name>" path=<"checkout"|none> config=<own|this> base=<branch|default>\`.
+   - \`config=own\`: its own. Run \`{{command:configure}} integrations workspaces --repository "<path>"\` and use the chosen entry's \`createWorkspace\` op from there, which starts the agent, and puts worktrees, as that repository says. When \`repository.valuesFor\` doesn't list that entry's integration, that repository doesn't configure it, and the op has this repository's values: say so in the report.
+   - \`config=this\`: it has none to read (\`reason\` says why), so this repository's config names the workspaces and fills the op. Say so before starting, and in the report, with the reason, and, when its checkout has no config or an invalid one, that running \`{{cmd}}configure\` there fixes it.
+   - \`base\` is the branch new ones are made from, as its config's \`repo.baseBranch\` sets it; \`default\` means its default branch.
+
+   **With \`--reuse\`,** run \`{{command:work}} reuse --input <dir>/start.json [--section "<name>" | --section-by-rank | --no-section] [--ranks <names>]\` instead, with the one issue. **With \`--no-ticket\`,** there are no issues to read: read only the workspaces, and write them to \`<dir>/start.json\` with no \`tickets\`. Then, for each piece of work, \`{{command:work}} plan --input <dir>/start.json --title "<title>" --notes <its notes file> [--section "<name>" | --no-section] [--workspaces-repository "<name>"]\`. It prints a \`START\` line as above with the title in place of the issue (\`state=keep\`, since there's no issue to move), or \`EXISTS\` when a workspace is already on that branch. **With \`--no-ticket --reuse\`,** run \`{{command:work}} reuse --title "<title>" [--section "<name>" | --no-section]\` instead. Neither \`reuse\` changes anything yet. Each prints a \`REUSE\` line: this workspace's branch now and the one it becomes (\`->\`), its new \`name\`, its \`section\` (\`keep\` without a section flag), and for an issue, \`branch-line\` and \`state\` as for \`EXISTS\`. An issue may instead print \`EXISTS\` (another workspace is already on it: report it and stop) or \`SKIP\`.
 3. **With \`--confirm\`** (and no \`--yes\`), unless create-tickets' "file these and start a workspace on each?" just covered it: show the lines as a short table (issue, title, branch, section) and ask once: start these? A \`REUSE\` line is asked as "work on this here?" (or, with \`--no-ticket\`, "rename this workspace and branch to that?"), and a \`START\` line with no issue as "open a workspace on this, with no issue?". Stop on a no. When there is no \`START\` or \`REUSE\` line and no \`EXISTS\` line with something to add or move, say so and stop.`,
           next: "main/start",
         },
@@ -189,7 +203,7 @@ integration (a workspace app, or plain git worktrees); set it up with
           commandCalls: ["work"],
           body: `Go through the lines in order, without asking (with \`--confirm\`, after the yes). When an op fails, note it and carry on with the next issue.
 
-1. **\`START\`:** first \`{{command:work}} lock\`, so starts running side by side (\`{{cmd}}start-ticket-queue\` starts each issue in the background) don't fetch, branch, or make the same section at once. It prints \`LOCKED <token>\` once no other start holds it; \`BUSY\` (exit code 1) means another start held it for 5 minutes: note it as failed and go on. Then the chosen \`workspaces\` entry's \`createWorkspace\` op, with \`<name>\`, \`<branch>\`, and \`<exact>\` from the line, \`<base>\` the configured \`repo.baseBranch\` (with \`--workspaces-repository\`, \`<repository>\` its name and \`<base>\` that repository's default branch, as the op says), \`<section>\` the line's (leave it out for \`none\`), and \`<prompt-file>\` the line's \`prompt\`. Note the branch it prints: that's the issue's branch from now on, prefix and all. A \`START\` with no issue (\`--no-ticket\`) opens the same way, and there is no issue to update after it. When it prints a command that starts the agent instead of starting one, keep that command for the report. Then \`{{command:work}} unlock --token <token>\`, whether the op worked or failed, so the next start goes ahead.
+1. **\`START\`:** first \`{{command:work}} lock\`, so starts running side by side (\`{{cmd}}start-ticket-queue\` starts each issue in the background) don't fetch, branch, or make the same section at once. It prints \`LOCKED <token>\` once no other start holds it; \`BUSY\` (exit code 1) means another start held it for 5 minutes: note it as failed and go on. Then the chosen \`workspaces\` entry's \`createWorkspace\` op, with \`<name>\`, \`<branch>\`, and \`<exact>\` from the line, \`<base>\` the configured \`repo.baseBranch\` (with \`--workspaces-repository\`, the op as the \`REPOSITORY\` line settled it, \`<repository>\` its name, and \`<base>\` the line's \`base\`, or none given for \`default\`, so the op takes that repository's default branch), \`<section>\` the line's (leave it out for \`none\`), and \`<prompt-file>\` the line's \`prompt\`. Note the branch it prints: that's the issue's branch from now on, prefix and all. A \`START\` with no issue (\`--no-ticket\`) opens the same way, and there is no issue to update after it. When it prints a command that starts the agent instead of starting one, keep that command for the report. Then \`{{command:work}} unlock --token <token>\`, whether the op worked or failed, so the next start goes ahead.
 2. **The issue** (a \`START\` that opened, or an \`EXISTS\` with \`branch-line=add\` or \`state=move\`), when its tracker entry is at \`track\`: write the description \`getIssue\` returned to \`<dir>/<ID>.md\`, then
 
    \`\`\`bash
@@ -200,7 +214,7 @@ integration (a workspace app, or plain git worktrees); set it up with
 
 3. **\`REUSE\`:** run the same \`{{command:work}} reuse\` command again with \`--yes\`, and with a stacking entry also \`--rename '<its rename op's cli variant, with <name> left in>'\`, so the stacking tool's record follows the branch. It renames this worktree's git branch and prints \`RENAMED branch=<branch>\`, or \`KEPT branch=<branch>\` when the branch already fits. Then the \`renameWorkspace\` op of the \`workspaces\` entry this session runs in, with \`<id>\` its id, \`<name>\` and \`<section>\` from the line (leave \`<section>\` out for \`keep\`); when no entry marks a workspace as this session's, skip it and say so. Then the issue as in 2, with the new branch. It starts no agent. \`FAILED\` (exit code 1) when the branch is already pushed means renaming it would leave its remote branch and pull request behind: report it, and say \`{{cmd}}start-work --start-only <ID>\` opens a new workspace on the issue instead (or, with \`--no-ticket\`, that \`{{cmd}}start-work --no-ticket\` without \`--reuse\` opens a new workspace on the work). After the rename, report it in one line (the issue's link, or the title, and the new branch), then start the work in this session: from the issue's title and description, or from the notes with \`--no-ticket\`.
 
-**Report** a short table: one row per issue (or piece of work with no issue), with its link (none for untracked work), title, what happened (started, already open, skipped and why, or failed and why), branch, section, and whether it moved to in progress. Failures go first. For each workspace the integration couldn't start an agent in, give the command that starts it. Running the same command again after fixing a failure starts only what didn't start, since the started ones now show as \`EXISTS\`, and fixes any issue whose workspace opened but whose update failed.`,
+**Report** a short table: one row per issue (or piece of work with no issue), with its link (none for untracked work), title, what happened (started, already open, skipped and why, or failed and why), branch, section, and whether it moved to in progress. Failures go first. With \`--workspaces-repository\`, name the repository and whose config applied. For each workspace the integration couldn't start an agent in, give the command that starts it. Running the same command again after fixing a failure starts only what didn't start, since the started ones now show as \`EXISTS\`, and fixes any issue whose workspace opened but whose update failed.`,
           next: null,
         },
       ],

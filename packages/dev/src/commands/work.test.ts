@@ -14,6 +14,7 @@ import {
   describeStart,
   describeTicket,
   describeUntracked,
+  findRepository,
   followsTemplate,
   gitWorktrees,
   main,
@@ -1127,6 +1128,171 @@ describe("work.ts", () => {
     expect(process.exitCode).toBe(2)
   })
 
+  /** A git repo `name` in `dir`, with `config` when given. */
+  function repo(name: string, config?: object | string): string {
+    const at = path.join(fs.realpathSync(dir), name)
+    execFileSync("git", ["init", "-q", "-b", "main", at])
+    if (config !== undefined) {
+      fs.mkdirSync(path.join(at, ".agent-flows"))
+      fs.writeFileSync(
+        path.join(at, ".agent-flows", "config.json"),
+        typeof config === "string" ? config : JSON.stringify(config),
+      )
+    }
+    return at
+  }
+
+  const API = {
+    version: 7,
+    repo: { baseBranch: "trunk" },
+    tickets: {
+      workspaceName: "api {priority}: {title}",
+      ranks: ["Urgent", "P0", "P1", "P2", "Audit"],
+    },
+  }
+  const WEB = {
+    version: 7,
+    repo: { baseBranch: "develop" },
+    tickets: {
+      workspaceName: "[{priority}] {id:short} {title}",
+      ranks: ["S0", "S1", "S2", "S3", "S4"],
+    },
+  }
+
+  /** `plan` run in `cwd` for work landing in `web`. */
+  function planInto(
+    cwd: string,
+    web: string | null,
+    ...args: string[]
+  ): string[] {
+    fs.writeFileSync(
+      path.join(cwd, "start.json"),
+      JSON.stringify({
+        tickets: [ticket()],
+        workspaces: [{ branch: "main", section: "Here", current: true }],
+        repositories: [
+          { name: "api", path: cwd, current: true },
+          { name: "Web", remote: "github.com/acme/web-app", path: web },
+        ],
+      }),
+    )
+    return execFileSync(
+      "node",
+      [
+        path.join(import.meta.dirname, "work.ts"),
+        ...["plan", "--input", "start.json", ...args],
+      ],
+      { cwd, encoding: "utf8" },
+    )
+      .trim()
+      .split("\n")
+  }
+
+  it("names and ranks work in another repository by that repository's config", () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
+    const api = repo("api", API)
+    const web = repo("web", WEB)
+    const into = ["--workspaces-repository", "web-app"]
+    const [line, start] = planInto(api, web, ...into, "--section-by-rank")
+    expect(line).toBe(`REPOSITORY "Web" path="${web}" config=own base=develop`)
+    expect(start).toContain('name="[S1] 12 Fix the login redirect"')
+    expect(start).toContain('section="S1"')
+    // Its sections aren't this one's, and --ranks still wins.
+    const [, ranked] = planInto(api, web, ...into, "--ranks", "A,B,C,D,E")
+    expect(ranked).toContain('name="[B] 12 Fix the login redirect"')
+    expect(ranked).toContain("section=none")
+    // Without the flag, this repository's config, and no REPOSITORY line.
+    const [own] = planInto(api, web)
+    expect(own).toContain('name="api P0: Fix the login redirect"')
+    expect(own).toContain('section="Here"')
+  })
+
+  it("applies this machine's override in the other repository", () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
+    const api = repo("api", API)
+    const web = repo("web", WEB)
+    const local = path.join(web, ".git", "agent-flows")
+    fs.mkdirSync(local, { recursive: true })
+    fs.writeFileSync(
+      path.join(local, "config.json"),
+      JSON.stringify({ version: 7, tickets: { workspaceName: "mine {id}" } }),
+    )
+    expect(planInto(api, web, "--workspaces-repository", "web")[1]).toContain(
+      'name="mine ENG-12"',
+    )
+  })
+
+  it("falls back to this repository's config, not its base, and says why", () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
+    const api = repo("api", API)
+    const bare = repo("bare")
+    const broken = repo("broken", "{")
+    const gone = path.join(dir, "gone")
+    for (const [web, reason] of [
+      [bare, "it has no .agent-flows/config.json"],
+      [broken, "its .agent-flows/config.json is invalid: not valid JSON"],
+      [gone, `its checkout ${gone} doesn't exist`],
+      [null, "it has no checkout on this machine"],
+    ] as const) {
+      const [line, start] = planInto(api, web, "--workspaces-repository", "web")
+      expect(line).toContain("config=this base=default reason=")
+      expect(line).toContain(reason)
+      expect(start).toContain('name="api P0: Fix the login redirect"')
+      expect(start).toContain("section=none")
+    }
+  })
+
+  it("uses the defaults for what the other repository's config leaves out", () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
+    const api = repo("api", API)
+    const web = repo("web", { version: 7, repo: { baseBranch: "main" } })
+    const [line, start] = planInto(api, web, "--workspaces-repository", "web")
+    expect(line).toContain("config=own base=main")
+    expect(start).toContain('name="ENG-12: Fix the login redirect"')
+  })
+
+  it("plans as usual when the repository named is this one", () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
+    const api = repo("api", API)
+    const [line, start] = planInto(api, null, "--workspaces-repository", "api")
+    expect(line).toBe(
+      `REPOSITORY "api" path="${api}" config=own base=trunk here`,
+    )
+    expect(start).toContain('section="Here"')
+  })
+
+  it("finds an issue already open in the other repository's worktrees", () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
+    const api = repo("api", API)
+    const web = repo("web", WEB)
+    execFileSync("git", ["-C", web, "checkout", "-q", "-b", "sam/eng-12-fix"])
+    expect(planInto(api, web, "--workspaces-repository", "web")[1]).toContain(
+      "EXISTS ENG-12",
+    )
+    expect(planInto(api, web)[0]).toContain("START ENG-12")
+  })
+
+  it("finds a repository by name, then by what its remote or path ends in", () => {
+    const list: Repository[] = [
+      { name: "web" },
+      { name: "Site", remote: "github.com/acme/web" },
+      { name: "/code/api", path: "/code/api" },
+    ]
+    expect(findRepository("WEB", list).name).toBe("web")
+    expect(findRepository("acme/web", list).name).toBe("Site")
+    expect(findRepository("api", list).name).toBe("/code/api")
+    expect(() => findRepository("ios", list)).toThrow(
+      "no repository is named `ios` (there are: web, Site, /code/api)",
+    )
+    expect(() => findRepository("web", list.slice(1))).not.toThrow()
+    expect(() =>
+      findRepository("web", [
+        { name: "a", path: "/x/web" },
+        { name: "b", path: "/y/web" },
+      ]),
+    ).toThrow("more than one repository is")
+  })
+
   it("takes --workspaces-repository as no section in the other repository", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
     const input = path.join(dir, "start.json")
@@ -1139,8 +1305,10 @@ describe("work.ts", () => {
     )
     expect(capture(["plan", "--input", input])).toContain('section="P1"')
     expect(
-      capture(["plan", "--input", input, "--workspaces-repository"]),
-    ).toContain("section=none")
+      capture(["plan", "--input", input, "--workspaces-repository", "web"]),
+    ).toMatch(
+      /^REPOSITORY "web" path=none config=this base=default reason=.*\nSTART .* section=none/,
+    )
   })
 
   it("says what a workspace's name becomes from its issue", () => {
