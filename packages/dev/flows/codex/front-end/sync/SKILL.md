@@ -1,6 +1,6 @@
 ---
 name: sync
-description: "Commit, catch up to the base branch, push, and keep the draft PR and its issue in step with the branch. Its `titles` mode instead renames every open workspace to match its issue. Only for this named sync workflow, not generic commit or push requests. Invoke with $__FRONT_END_PLUGIN__:sync [local|remote|titles|help] [ISSUE-ID] [--tracker <entry>] [--tracker-project <name>] [--no-catch-up] (titles: [--all-repositories] [--dry-run] [--yes])."
+description: "Commit, catch up to the base branch, push, and keep the draft PR and its issue in step with the branch. Its `workspace-names` and `workspace-sections` modes instead rename every open workspace to match its issue, or move it to its priority's sidebar section. Only for this named sync workflow, not generic commit or push requests. Invoke with $__FRONT_END_PLUGIN__:sync [local|remote|workspace-names|workspace-sections|help] [ISSUE-ID] [--tracker <entry>] [--tracker-project <name>] [--no-catch-up] (workspace-names, workspace-sections: [--all-repositories] [--dry-run] [--yes])."
 ---
 
 <!-- Generated: sends $__FRONT_END_PLUGIN__:sync to the sync flow in dev-flows-base. Do not edit by hand. -->

@@ -395,7 +395,7 @@ export const FLOW_MODES: Record<string, string[]> = {
   ],
   "start-ticket-queue": ["default"],
   "start-work": ["default"],
-  sync: ["default", "local", "remote", "titles"],
+  sync: ["default", "local", "remote", "workspace-names", "workspace-sections"],
 }
 
 /**

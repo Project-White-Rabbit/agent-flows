@@ -27,6 +27,7 @@ import {
   planNames,
   planRename,
   planReuse,
+  planSections,
   planStart,
   planUntracked,
   queue,
@@ -1171,9 +1172,22 @@ describe("planNames", () => {
     expect(done).toMatchObject({ closed: "done" })
   })
 
-  it("moves a workspace to its priority's section", () => {
-    const [moved] = plan([{ ...row("a", "P0-12: Old"), section: "P0" }]).rename
-    expect(moved.section).toBe("Urgent")
+  it("leaves the section to planSections", () => {
+    const name = "Urgent-12 (12/9): Fix login"
+    const out = plan([
+      { ...row("a", "P0-12: Old"), section: "P0" },
+      { ...row("b", name), section: "P0" },
+    ])
+    expect(out.rename).toEqual([
+      {
+        integration: "superset",
+        id: "a",
+        issue: "ENG-12",
+        from: "P0-12: Old",
+        name,
+      },
+    ])
+    expect(out.keep).toBe(1)
   })
 
   it("skips what it can't tell, and a failed read isn't a missing issue", () => {
@@ -1203,6 +1217,67 @@ describe("planNames", () => {
       plan([row("a", "P0-12: Old")], [{ ...read, priority: null }]).rename[0]
         .name,
     ).toBe("12 (12/9): Fix login")
+  })
+})
+
+describe("planSections", () => {
+  const naming = {
+    template: "{id}: {title}",
+    ranks: ["Urgent", "P0", "P1", "P2", "Audit"],
+    earlier: [],
+  }
+  const row = (id: string, section: string | null, name = "ENG-12: Old") => ({
+    integration: "superset",
+    id,
+    name,
+    branch: "sam/eng-12-x",
+    section,
+  })
+  const read = ticket({ title: "Fix login", priority: "urgent" })
+  const plan = (
+    workspaces: Workspace[],
+    tickets: Parameters<typeof planSections>[1] = [read],
+  ) => planSections(workspaces, tickets, ["ENG"], () => naming)
+
+  it("moves only what sits in another priority's section, names untouched", () => {
+    const out = plan([
+      row("a", "P0"),
+      row("b", "P1", "Login spike"),
+      row("c", "Urgent"),
+      row("d", "Bugs"),
+      row("e", null),
+    ])
+    expect(out.move.map((m) => [m.id, m.name, m.from, m.section])).toEqual([
+      ["a", "ENG-12: Old", "P0", "Urgent"],
+      ["b", "Login spike", "P1", "Urgent"],
+    ])
+    expect(out.keep).toBe(1)
+    expect(out.skip.map((s) => [s.id, s.reason])).toEqual([
+      ["d", "not in a priority's section"],
+      ["e", "not in a priority's section"],
+    ])
+  })
+
+  it("knows a section the app lowercased, and keeps its spelling", () => {
+    const out = plan([row("a", "p0"), row("b", "urgent")])
+    expect(out.move.map((m) => [m.id, m.section])).toEqual([["a", "urgent"]])
+    expect(out.keep).toBe(1)
+    expect(
+      refreshName(read, row("a", "p0"), naming.template, naming.ranks),
+    ).toMatchObject({ section: "urgent" })
+  })
+
+  it("reads only the issues of workspaces in a priority's section", () => {
+    expect(plan([row("a", "Bugs")], []).read).toEqual([])
+    expect(plan([row("a", "P0"), row("b", "P1")], []).read).toEqual(["ENG-12"])
+  })
+
+  it("refuses a ticket with no priority given, rather than move it to none's", () => {
+    const { priority: _, ...partial } = read
+    expect(() => plan([row("a", "P0")], [partial])).toThrow(/"priority"/)
+    expect(
+      plan([row("a", "P0")], [{ ...read, priority: null }]).move[0].section,
+    ).toBe("Audit")
   })
 })
 
@@ -1515,8 +1590,8 @@ describe("work.ts", () => {
       JSON.stringify({
         keys: ["ENG"],
         workspaces: [
-          row("a", "ENG-12 Old"),
-          row("a", "ENG-12 Old"),
+          row("a", "ENG-12 Old", { section: "Low" }),
+          row("a", "ENG-12 Old", { section: "Low" }),
           row("b", "Old (ENG-12)", { repository: "api", branch: "spike" }),
           row("c", "ENG-12 Old", { repository: "web-again" }),
           row("d", "ENG-12 Old", { repository: "gone" }),
@@ -1530,21 +1605,31 @@ describe("work.ts", () => {
       }),
     )
     vi.spyOn(process, "cwd").mockReturnValue(web)
-    const names = (...flags: string[]) => {
+    const every = (command: string, ...flags: string[]) => {
       vi.spyOn(process, "cwd").mockReturnValue(web)
       const write = vi
         .spyOn(process.stdout, "write")
         .mockImplementation(() => true)
-      main(["names", "--input", input, ...flags])
+      main([command, "--input", input, ...flags])
       const out = JSON.parse(write.mock.calls.map((c) => c[0]).join(""))
       vi.restoreAllMocks()
       return out
     }
-    const here = names()
+    const here = every("names")
     expect(here.elsewhere).toBe(2)
     expect(here.rename.map((r: { id: string }) => r.id)).toEqual(["a", "c"])
     expect(here.rename[0].name).toBe("ENG-12 [High] Fix login")
-    const all = names("--all-repositories")
+    expect(every("sections").move).toEqual([
+      {
+        integration: "superset",
+        id: "a",
+        issue: "ENG-12",
+        name: "ENG-12 Old",
+        from: "Low",
+        section: "High",
+      },
+    ])
+    const all = every("names", "--all-repositories")
     expect(
       all.rename.map((r: { id: string; name: string }) => [r.id, r.name]),
     ).toEqual([
