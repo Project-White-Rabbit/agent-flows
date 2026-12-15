@@ -30,7 +30,7 @@ import {
   workspaceNameProblem,
 } from "../config/sections/tickets.ts"
 import { worktreePaths } from "../integrations/worktree/spec.ts"
-import { repoRoot, repositoryConfig } from "./configure.ts"
+import { loadConfig, repoRoot, repositoryConfig } from "./configure.ts"
 import {
   type Flags,
   isMain,
@@ -1400,10 +1400,17 @@ function name(args: Args): void {
       'name takes {"ticket": {"id", ...}, "workspace": {"name", "section"}}',
     )
   }
-  const template = readRules(repoRoot()).workspaceName ?? DEFAULT_WORKSPACE_NAME
+  const root = repoRoot()
+  const template = readRules(root).workspaceName ?? DEFAULT_WORKSPACE_NAME
+  const { config } = loadConfig(root)
+  const moves =
+    config !== undefined && getAt(config, "sync.moveWorkspaceSection") === true
+  const workspace = moves
+    ? input.workspace
+    : { ...input.workspace, section: null }
   console.log(
     describeRefresh(
-      refreshName(input.ticket, input.workspace, template, ranksOf(args)),
+      refreshName(input.ticket, workspace, template, ranksOf(args)),
     ),
   )
 }
@@ -2002,7 +2009,8 @@ const USAGE = `Usage: work.ts <command>
                   when its name follows the config's tickets.workspaceName
                   and the issue's title, priority, category, or due date
                   changed it (section="<rank>" when it sits in another
-                  priority's section, as --section-by-rank filed it),
+                  priority's section and the config's
+                  sync.moveWorkspaceSection is true),
                     KEEP name="<name>"
                   when it already fits, or
                     LEAVE name="<name>" reason="<why>"

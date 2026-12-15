@@ -1541,6 +1541,34 @@ describe("work.ts", () => {
     expect(process.exitCode).toBe(2)
   })
 
+  it("moves this workspace's section only with sync.moveWorkspaceSection", () => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "work-")))
+    execFileSync("git", ["init", "-q"], { cwd: dir })
+    fs.mkdirSync(path.join(dir, ".agent-flows"))
+    const input = path.join(dir, "name.json")
+    fs.writeFileSync(
+      input,
+      JSON.stringify({
+        ticket: ticket({ title: "Fix login" }),
+        workspace: { name: "ENG-12: Fix login", section: "low" },
+      }),
+    )
+    const withConfig = (sync?: object) => {
+      fs.writeFileSync(
+        path.join(dir, ".agent-flows/config.json"),
+        JSON.stringify({ version: 7, repo: { baseBranch: "main" }, sync }),
+      )
+      vi.spyOn(process, "cwd").mockReturnValue(dir)
+      return capture(["name", "--input", input])
+    }
+    const keep = 'KEEP name="ENG-12: Fix login"'
+    expect(withConfig()).toBe(keep)
+    expect(withConfig({ moveWorkspaceSection: false })).toBe(keep)
+    expect(withConfig({ moveWorkspaceSection: true })).toContain(
+      'section="high"',
+    )
+  })
+
   it("names every workspace by its own repository's config, earlier templates included", () => {
     dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "work-")))
     const repo = (name: string, templates: string[]) => {
