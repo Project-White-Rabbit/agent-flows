@@ -19,6 +19,8 @@ export type WorkspaceRow = {
   branch: string | null
   section: string | null
   current: boolean
+  /** The project it's in, by name; null in this repository's. */
+  repository: string | null
 }
 
 /**
@@ -63,6 +65,8 @@ const text = (value: unknown): string | undefined =>
 export type WorkspacesContext = {
   /** The Superset project whose sections count; others' have none here. */
   project: string
+  /** `project` is another repository's, asked for by name. */
+  elsewhere?: boolean
   /** `$SUPERSET_WORKSPACE_ID`, when this session runs in Superset. */
   currentId?: string
   /** The checkout's top level, for finding the current one without it. */
@@ -76,7 +80,7 @@ export type WorkspacesContext = {
  */
 export function workspacesIn(
   stdout: string,
-  { project, currentId, root }: WorkspacesContext,
+  { project, elsewhere, currentId, root }: WorkspacesContext,
 ): WorkspaceRow[] {
   const open = listOf(stdout).filter((w) => !w.archivedAt && text(w.id))
   const isCurrent = (w: Record<string, unknown>): boolean =>
@@ -93,6 +97,10 @@ export function workspacesIn(
     // Another project's sections aren't this one's.
     section: w.projectId === project ? sectionOf(w.tags) : null,
     current: isCurrent(w),
+    repository:
+      w.projectId === project && !elsewhere
+        ? null
+        : (text(w.projectName) ?? text(w.projectId) ?? null),
   }))
 }
 
@@ -158,6 +166,7 @@ export const workspaces: Adapter = {
     const out = cli("superset", ["ws", "list", "--local", "--json"])
     return workspacesIn(out, {
       project,
+      elsewhere: args.repository !== undefined,
       currentId: text(process.env.SUPERSET_WORKSPACE_ID),
       root,
     })

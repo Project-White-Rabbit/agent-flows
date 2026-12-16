@@ -16,7 +16,7 @@ import {
   branchFromDescription,
   withoutLinkLines,
 } from "../config/branch-line.ts"
-import { getAt } from "../config/config.ts"
+import { CONFIG_PATH, getAt } from "../config/config.ts"
 import { plainDocumentLinks } from "../config/links.ts"
 import {
   DATE_TOKENS,
@@ -27,13 +27,15 @@ import {
   type QueueOrderKey,
   ranksProblem,
   WORKSPACE_NAME_PLACEHOLDER,
+  workspaceNameProblem,
 } from "../config/sections/tickets.ts"
 import { worktreePaths } from "../integrations/worktree/spec.ts"
-import { repoRoot, repositoryConfig } from "./configure.ts"
+import { loadConfig, repoRoot, repositoryConfig } from "./configure.ts"
 import {
   type Flags,
   isMain,
   parseFlags,
+  printJson,
   readJson,
   requiredFlag,
   run,
@@ -43,6 +45,7 @@ import {
   USAGE_EXIT,
   UsageError,
 } from "./lib.ts"
+import { readBranchState } from "./sync.ts"
 import {
   type Priority,
   priorityNamed,
@@ -116,6 +119,10 @@ export type Workspace = {
   branch?: string | null
   section?: string | null
   current?: boolean
+  /** The repository it's in, by name, when it isn't this one. */
+  repository?: string | null
+  /** The issue the workspace app links to it, when it links one. */
+  issue?: string | null
 }
 
 export type StartOptions = {
@@ -450,6 +457,36 @@ export function followsTemplate(
   return false
 }
 
+/** The rank a section is named for, in any case: Superset lowercases them. */
+function rankOfSection(
+  section: string | null | undefined,
+  ranks: string[],
+): string | undefined {
+  const key = section?.trim().toLowerCase()
+  return ranks.find((rank) => rank.toLowerCase() === key)
+}
+
+/**
+ * The section for its issue's priority now, spelled as the app spells the one
+ * it's in (a lowercase `p0` beside `P0` would be a second section), for a workspace that sits in
+ * another priority's (where start-work's `--section-by-rank` filed it).
+ */
+function movedSection(
+  ticket: Ticket,
+  workspace: Workspace,
+  ranks: string[],
+): string | undefined {
+  const sits = rankOfSection(workspace.section, ranks)
+  const rank = rankName(ticket.priority, ranks)
+  if (sits === undefined || sits === rank) {
+    return undefined
+  }
+  const section = workspace.section?.trim()
+  return section !== sits && section === sits.toLowerCase()
+    ? rank.toLowerCase()
+    : rank
+}
+
 /** What sync does with this workspace's name once its issue may have changed. */
 export type Refresh =
   | { action: "rename"; name: string; from: string; section?: string }
@@ -462,19 +499,23 @@ export type Refresh =
  * priority, or due date shows), and left alone when someone named it by hand.
  * A workspace in the section named for a priority (start-work's
  * `--section-by-rank`) moves to the one for the issue's priority now.
+ * `earlier` are templates the repo used before: a name one of them gave
+ * counts as the template's too, not as one given by hand.
  */
 export function refreshName(
   ticket: Ticket,
   workspace: Workspace,
   template: string = DEFAULT_WORKSPACE_NAME,
   ranks: string[] = DEFAULT_RANKS,
+  earlier: string[] = [],
 ): Refresh {
   const current = workspace.name?.trim() ?? ""
   const name = workspaceName(ticket, template, ranks)
-  const section = workspace.section?.trim()
-  const rank = rankName(ticket.priority, ranks)
-  const moves = section && ranks.includes(section) && section !== rank
-  if (current !== name && !followsTemplate(current, ticket.id, template)) {
+  const section = movedSection(ticket, workspace, ranks)
+  if (
+    current !== name &&
+    ![template, ...earlier].some((t) => followsTemplate(current, ticket.id, t))
+  ) {
     return {
       action: "leave",
       name: current,
@@ -483,14 +524,14 @@ export function refreshName(
         : "tickets.workspaceName has no {id}",
     }
   }
-  if (current === name && !moves) {
+  if (current === name && !section) {
     return { action: "keep", name }
   }
   return {
     action: "rename",
     name,
     from: current,
-    ...(moves ? { section: rank } : {}),
+    ...(section ? { section } : {}),
   }
 }
 
@@ -503,6 +544,55 @@ export function describeRefresh(refresh: Refresh): string {
     case "rename":
       return `RENAME name="${refresh.name}" from="${refresh.from}" section=${refresh.section === undefined ? "keep" : `"${refresh.section}"`}`
   }
+}
+
+/** An issue id from its tracker's key and number: `ENG-12`, or `#12`. */
+function issueId(key: string, number: string): string {
+  return key === "#" ? `#${number}` : `${key.toUpperCase()}-${number}`
+}
+
+/** The first issue id in `text` whose key is one of `keys`. */
+function idIn(text: string, keys: string[]): string | undefined {
+  const found = keys.flatMap((key) => {
+    const pattern =
+      key === "#" ? "(?<![\\w/])#(\\d+)" : `${escapeRegex(key)}[-_](\\d+)`
+    const match = text.match(
+      new RegExp(`(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])`, "i"),
+    )
+    return match ? [{ at: match.index ?? 0, id: issueId(key, match[1]) }] : []
+  })
+  return found.sort((a, b) => a.at - b.at)[0]?.id
+}
+
+/**
+ * The issue a workspace is on: the one sync recorded for its branch, else the
+ * one its branch names, the one its app links to it, or the one its own name
+ * gives, in full or as the number a template with `{id:short}` puts there
+ * (`P1-4467: Fix it`). Several ids when that number fits more than one
+ * tracker's key.
+ */
+export function issuesOf(
+  workspace: Workspace,
+  keys: string[],
+  templates: string[],
+  recorded?: string,
+): string[] {
+  const name = workspace.name?.trim() ?? ""
+  const branch = workspace.branch?.split("/").at(-1) ?? ""
+  const id =
+    recorded ||
+    idIn(branch, keys) ||
+    idIn(workspace.issue ?? "", keys) ||
+    idIn(name, keys)
+  if (id) {
+    return [id]
+  }
+  const numbers = new Set(name.match(/\d+/g) ?? [])
+  return keys.flatMap((key) =>
+    [...numbers]
+      .map((number) => issueId(key, number))
+      .filter((each) => templates.some((t) => followsTemplate(name, each, t))),
+  )
 }
 
 export function rankName(
@@ -1142,7 +1232,13 @@ export function describeTarget(target: Target): string {
   return `REPOSITORY "${target.name}" path=${at} config=${target.problem ? "this" : "own"} base=${target.base ?? "default"}${here}${why}`
 }
 
-const SWITCHES = new Set(["no-linked", "section-by-rank", "no-section", "yes"])
+const SWITCHES = new Set([
+  "all-repositories",
+  "no-linked",
+  "section-by-rank",
+  "no-section",
+  "yes",
+])
 
 type Args = Flags
 
@@ -1304,12 +1400,406 @@ function name(args: Args): void {
       'name takes {"ticket": {"id", ...}, "workspace": {"name", "section"}}',
     )
   }
-  const template = readRules(repoRoot()).workspaceName ?? DEFAULT_WORKSPACE_NAME
+  const root = repoRoot()
+  const template = readRules(root).workspaceName ?? DEFAULT_WORKSPACE_NAME
+  const { config } = loadConfig(root)
+  const moves =
+    config !== undefined && getAt(config, "sync.moveWorkspaceSection") === true
+  const workspace = moves
+    ? input.workspace
+    : { ...input.workspace, section: null }
   console.log(
     describeRefresh(
-      refreshName(input.ticket, input.workspace, template, ranksOf(args)),
+      refreshName(input.ticket, workspace, template, ranksOf(args)),
     ),
   )
+}
+
+/** An issue as `names` and `sections` take it: one whose read failed says so in `error`. */
+export type ReadTicket = Omit<Ticket, "priority"> & {
+  priority?: Priority | null
+  error?: string
+}
+
+/** How workspaces are named in one repository. */
+export type Naming = {
+  template: string
+  ranks: string[]
+  /** Templates it used before. */
+  earlier: string[]
+}
+
+type Named = {
+  integration?: string
+  id?: string
+  repository?: string
+  issue?: string
+}
+
+/** What both plans say besides the changes themselves. */
+type Plan = {
+  /** Issues to read before every workspace can be decided. */
+  read: string[]
+  /** How many already fit. */
+  keep: number
+  skip: (Named & { name: string; reason: string })[]
+}
+
+/** A workspace to change, and how its issue closed when it did. */
+type Changed = Named & { closed?: Stage }
+
+export type NamesPlan = Plan & {
+  rename: (Changed & { from: string; name: string })[]
+}
+
+export type SectionsPlan = Plan & {
+  /** `name` is the workspace's own, which stays as it is. */
+  move: (Changed & { name: string; from: string; section: string })[]
+}
+
+/** `ticket`, refused when it leaves out something `template` would drop. */
+function completeTicket(ticket: ReadTicket, template: string): Ticket {
+  const used = [...template.matchAll(WORKSPACE_NAME_PLACEHOLDER)].map(
+    ([, key]) => key,
+  )
+  const fields = { priority: "priority", category: "category", due: "dueDate" }
+  for (const [key, field] of Object.entries(fields)) {
+    if (used.includes(key) && !(field in ticket)) {
+      throw new UsageError(
+        `ticket ${ticket.id} has no "${field}", which its workspace's name or section uses: give what the issue says, or null when it has none`,
+      )
+    }
+  }
+  const priority = ticket.priority ?? "none"
+  if (!PRIORITIES.includes(priority)) {
+    throw new UsageError(
+      `ticket ${ticket.id} has priority "${priority}": use one of ${PRIORITIES.join(", ")}`,
+    )
+  }
+  return { ...ticket, priority }
+}
+
+/** Says what each workspace's change is, once its issue is read. */
+type Decide<T> = {
+  /** Why nothing the issue says could change this workspace. */
+  settled: (workspace: Workspace, naming: Naming) => string | undefined
+  /** The same, for what takes knowing which issue it's on. */
+  settledFor?: (
+    workspace: Workspace,
+    naming: Naming,
+    id: string,
+  ) => string | undefined
+  /** The template whose fields the ticket must give. */
+  uses: (naming: Naming) => string
+  change: (
+    ticket: Ticket,
+    workspace: Workspace,
+    naming: Naming,
+  ) => T | undefined
+}
+
+/**
+ * Finds each workspace's issue and decides its change. One that nothing in
+ * its issue could change is skipped without reading it.
+ */
+function planEach<T extends object>(
+  workspaces: Workspace[],
+  tickets: ReadTicket[],
+  keys: string[],
+  namingOf: (workspace: Workspace) => Naming,
+  recordedOf: (workspace: Workspace) => string | undefined,
+  { settled, settledFor, uses, change }: Decide<T>,
+): { plan: Plan; changes: (Changed & T)[] } {
+  const read = new Set<string>()
+  const plan: Plan = { read: [], keep: 0, skip: [] }
+  const changes: (Changed & T)[] = []
+  for (const workspace of workspaces) {
+    const name = workspace.name?.trim() ?? ""
+    const about: Named = {
+      integration: workspace.integration,
+      id: workspace.id,
+      ...(workspace.repository ? { repository: workspace.repository } : {}),
+    }
+    const skip = (reason: string, issue?: string) =>
+      plan.skip.push({ ...about, ...(issue ? { issue } : {}), name, reason })
+    const naming = namingOf(workspace)
+    const why = settled(workspace, naming)
+    if (why) {
+      skip(why)
+      continue
+    }
+    const templates = [naming.template, ...naming.earlier]
+    const ids = issuesOf(workspace, keys, templates, recordedOf(workspace))
+    if (ids.length !== 1) {
+      skip(
+        ids.length === 0
+          ? "no issue found"
+          : `could be any of ${ids.join(", ")}`,
+      )
+      continue
+    }
+    const [id] = ids
+    const whyFor = settledFor?.(workspace, naming, id)
+    if (whyFor) {
+      skip(whyFor, id)
+      continue
+    }
+    const ticket = tickets.find((t) => t.id.toLowerCase() === id.toLowerCase())
+    if (ticket?.error) {
+      skip(`couldn't read ${id}: ${ticket.error}`, id)
+      continue
+    }
+    if (ticket?.missing) {
+      skip(`the tracker has no ${id}`, id)
+      continue
+    }
+    if (!ticket?.title?.trim()) {
+      read.add(id)
+      continue
+    }
+    const changed = change(
+      completeTicket(ticket, uses(naming)),
+      workspace,
+      naming,
+    )
+    if (!changed) {
+      plan.keep++
+      continue
+    }
+    changes.push({
+      ...about,
+      issue: id,
+      ...changed,
+      ...(ticket.stage && CLOSED.includes(ticket.stage)
+        ? { closed: ticket.stage }
+        : {}),
+    })
+  }
+  return { plan: { ...plan, read: [...read] }, changes }
+}
+
+/**
+ * What each workspace's name becomes, by `refreshName`'s rule. Its section is
+ * `planSections`' to say.
+ */
+export function planNames(
+  workspaces: Workspace[],
+  tickets: ReadTicket[],
+  keys: string[],
+  namingOf: (workspace: Workspace) => Naming,
+  recordedOf: (workspace: Workspace) => string | undefined = () => undefined,
+): NamesPlan {
+  const { plan, changes } = planEach(
+    workspaces,
+    tickets,
+    keys,
+    namingOf,
+    recordedOf,
+    {
+      settled: ({ id, name }) =>
+        name?.trim() && name.trim() === id
+          ? "a git worktree is known by its path and has no name to change"
+          : undefined,
+      settledFor: ({ name }, { template, earlier }, id) => {
+        const templates = [template, ...earlier]
+        if (templates.some((t) => followsTemplate(name?.trim() ?? "", id, t))) {
+          return undefined
+        }
+        return templates.some((t) => /\{id[:}]/.test(t))
+          ? "named by hand"
+          : "tickets.workspaceName has no {id}"
+      },
+      uses: ({ template }) => template,
+      change: (ticket, workspace, { template, ranks, earlier }) => {
+        const refresh = refreshName(
+          ticket,
+          { ...workspace, section: null },
+          template,
+          ranks,
+          earlier,
+        )
+        return refresh.action === "rename"
+          ? { from: refresh.from, name: refresh.name }
+          : undefined
+      },
+    },
+  )
+  return { ...plan, rename: changes }
+}
+
+/**
+ * The priority section each workspace belongs in. Only one that sits in a
+ * priority's section now is moved: any other section, or none, is where
+ * someone put it. Its name doesn't matter, so one named by hand moves too.
+ */
+export function planSections(
+  workspaces: Workspace[],
+  tickets: ReadTicket[],
+  keys: string[],
+  namingOf: (workspace: Workspace) => Naming,
+  recordedOf: (workspace: Workspace) => string | undefined = () => undefined,
+): SectionsPlan {
+  const { plan, changes } = planEach(
+    workspaces,
+    tickets,
+    keys,
+    namingOf,
+    recordedOf,
+    {
+      settled: ({ section }, { ranks }) =>
+        rankOfSection(section, ranks) === undefined
+          ? "not in a priority's section"
+          : undefined,
+      uses: () => "{priority}",
+      change: (ticket, workspace, { ranks }) => {
+        const section = movedSection(ticket, workspace, ranks)
+        return section
+          ? {
+              name: workspace.name?.trim() ?? "",
+              from: workspace.section?.trim() ?? "",
+              section,
+            }
+          : undefined
+      },
+    },
+  )
+  return { ...plan, move: changes }
+}
+
+/**
+ * The workspace name templates the repo at `root` used before the one it has
+ * now: each its committed config ever set, and the default from before it set
+ * one. So a changed template still knows the names the old one gave.
+ */
+export function earlierTemplates(root: string, template: string): string[] {
+  const log = run(
+    "git",
+    ["log", "--format=%H", "-G", '"workspaceName"', "--", CONFIG_PATH],
+    root,
+  )
+  const commits = log.status === 0 ? log.stdout.split("\n").filter(Boolean) : []
+  const found = commits.flatMap((commit) => {
+    // `./`: from `root`, wherever it is in its repository.
+    const file = run("git", ["show", `${commit}:./${CONFIG_PATH}`], root)
+    try {
+      const value = getAt(JSON.parse(file.stdout), "tickets.workspaceName")
+      return typeof value === "string" && !workspaceNameProblem(value)
+        ? [value]
+        : []
+    } catch {
+      // Deleted in that commit, or never valid: it named nothing.
+      return []
+    }
+  })
+  return [...new Set([...found, DEFAULT_WORKSPACE_NAME])].filter(
+    (each) => each !== template,
+  )
+}
+
+function everyWorkspace(
+  args: Args,
+  planAll: typeof planNames | typeof planSections,
+): void {
+  const input = readJson<{
+    keys?: string[]
+    workspaces?: Workspace[]
+    repositories?: Repository[]
+    tickets?: ReadTicket[]
+  }>(requiredFlag(args, "input"))
+  const keys = input.keys ?? []
+  if (
+    !Array.isArray(input.workspaces) ||
+    keys.length === 0 ||
+    !keys.every((key) => /^(#|[A-Za-z][A-Za-z0-9_]*)$/.test(key))
+  ) {
+    throw new UsageError(
+      '--input takes {"keys": ["ENG"], "workspaces": [...], "repositories": [...], "tickets": [...]}, each key what comes before the number in an issue id (ENG, or # for #12)',
+    )
+  }
+  const root = repoRoot()
+  const repositories = namedRepositories(input.repositories)
+  const here = repositories.find((r) => r.current)
+  // Where each repository a workspace names is, worked out once each.
+  const places = new Map<string, { target?: Target; naming: Naming }>()
+  const naming = (configRoot: string): Naming => {
+    const template =
+      readRules(configRoot).workspaceName ?? DEFAULT_WORKSPACE_NAME
+    return {
+      template,
+      ranks: ranksOf(args, configRoot),
+      earlier: earlierTemplates(configRoot, template),
+    }
+  }
+  const placeOf = ({ repository }: Workspace) => {
+    const key = repository ?? ""
+    let place = places.get(key)
+    if (!place) {
+      const listed = repositories.filter((r) => r.name === repository)
+      const target: Target | undefined = !repository
+        ? undefined
+        : listed.length === 1
+          ? targetOf(repository, listed, root)
+          : {
+              name: repository,
+              here: false,
+              configRoot: root,
+              problem: "its checkout isn't one the integration lists",
+            }
+      // The same repository set up twice in the app is still this one.
+      const again =
+        target &&
+        here?.remote &&
+        listed[0]?.remote?.toLowerCase() === here.remote.toLowerCase()
+      place =
+        target && !target.here && !again
+          ? { target, naming: naming(target.configRoot) }
+          : { naming: naming(root) }
+      places.set(key, place)
+    }
+    return place
+  }
+  // One entry per workspace, should an op have listed it twice.
+  const all = [
+    ...new Map(
+      input.workspaces.map((w, i) => [`${w.integration} ${w.id ?? i}`, w]),
+    ).values(),
+  ]
+  const wide = args.has("all-repositories")
+  const scoped = all.filter((w) => wide || !placeOf(w).target)
+  const recordedOf = (w: Workspace): string | undefined => {
+    const { target } = placeOf(w)
+    const cwd = target ? target.path : root
+    if (!w.branch || !cwd || !fs.existsSync(cwd)) {
+      return undefined
+    }
+    try {
+      const dir = stateDir("sync", { cwd, shared: true })
+      return readBranchState(dir, w.branch)?.issue
+    } catch {
+      // Not a git checkout: sync recorded nothing there.
+      return undefined
+    }
+  }
+  const plan = planAll(
+    scoped,
+    input.tickets ?? [],
+    keys,
+    (w) => placeOf(w).naming,
+    recordedOf,
+  )
+  // Read once the plan has looked up every repository it names in.
+  const borrowed = [...places.values()].flatMap(({ target }) =>
+    wide && target?.problem
+      ? [{ repository: target.name, reason: target.problem }]
+      : [],
+  )
+  printJson({
+    ...plan,
+    /** Workspaces in other repositories, left out without --all-repositories. */
+    elsewhere: all.length - scoped.length,
+    /** Repositories named by this one's config, and why. */
+    borrowed,
+  })
 }
 
 function branchLine(args: Args): void {
@@ -1519,12 +2009,38 @@ const USAGE = `Usage: work.ts <command>
                   when its name follows the config's tickets.workspaceName
                   and the issue's title, priority, category, or due date
                   changed it (section="<rank>" when it sits in another
-                  priority's section, as --section-by-rank filed it),
+                  priority's section and the config's
+                  sync.moveWorkspaceSection is true),
                     KEEP name="<name>"
                   when it already fits, or
                     LEAVE name="<name>" reason="<why>"
                   when someone named it by hand (or the template has no
                   {id} to tell).
+  names --input <file> [--all-repositories] [--ranks <names>]
+                  The same, names only, for every workspace in <file> ({"keys": ["ENG"],
+                  "workspaces": [...], "repositories": [...], "tickets":
+                  [...]}; a key is what comes before the number in an issue
+                  id, "#" for #12). Finds each one's issue: the one sync
+                  recorded for its branch, else the one its branch names, its
+                  app links ("issue"), or its name gives. Prints JSON: "read"
+                  (issues to add to "tickets", as for plan, or as {"id",
+                  "missing": true} or {"id", "error": "<why>"}, before running
+                  it again), "rename" ("from" and "name", and "closed" when its
+                  issue is done or canceled; never a section), "keep" (how many already fit), "skip" (with
+                  each "reason"), "elsewhere" (how many are in other
+                  repositories, left out without --all-repositories), and
+                  "borrowed" (repositories named by this one's config, and
+                  why). Each repository's names follow the config in its own
+                  checkout, and a name an earlier tickets.workspaceName gave
+                  (from the config's git history, or the default) counts as
+                  the template's, not as given by hand.
+  sections --input <file> [--all-repositories] [--ranks <names>]
+                  Which priority section every workspace in the same <file>
+                  belongs in. Prints the same JSON, with "move" (the
+                  workspace's "name", which stays, and its section "from" and
+                  "section") in place of "rename". Only a workspace in a
+                  section named for a priority (tickets.ranks) moves, one
+                  named by hand included; any other section, or none, is left.
   branch-line --description <file> --branch <branch>
                   Add a "> Branch:" line on top of the description in <file>,
                   in place. Prints ADDED <file>, or UNCHANGED when it has one.
@@ -1571,6 +2087,8 @@ const SUBCOMMANDS: Record<string, (args: Args) => void> = {
   plan,
   reuse,
   name,
+  names: (args) => everyWorkspace(args, planNames),
+  sections: (args) => everyWorkspace(args, planSections),
   "branch-line": branchLine,
   list,
   lock,

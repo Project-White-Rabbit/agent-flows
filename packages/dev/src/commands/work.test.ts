@@ -14,16 +14,20 @@ import {
   describeStart,
   describeTicket,
   describeUntracked,
+  earlierTemplates,
   findRepository,
   followsTemplate,
   gitWorktrees,
+  issuesOf,
   main,
   namedPaths,
   namesTicket,
   parsePriorities,
   pickRepository,
+  planNames,
   planRename,
   planReuse,
+  planSections,
   planStart,
   planUntracked,
   queue,
@@ -1069,6 +1073,214 @@ describe("untracked work in a new workspace", () => {
   })
 })
 
+describe("issuesOf", () => {
+  const short = "{priority}-{id:short} ({due:M/D}): {title}"
+
+  it("takes the recorded issue, the branch's, the linked one, then the name's", () => {
+    const ws = { name: "ENG-4: x", branch: "sam/eng-2-x", issue: "ENG-3" }
+    expect(issuesOf(ws, ["ENG"], [], "ENG-1")).toEqual(["ENG-1"])
+    expect(issuesOf(ws, ["ENG"], [])).toEqual(["ENG-2"])
+    expect(issuesOf({ ...ws, branch: "sam/x" }, ["ENG"], [])).toEqual(["ENG-3"])
+    expect(issuesOf({ name: ws.name }, ["ENG"], [])).toEqual(["ENG-4"])
+    expect(issuesOf({ name: "#12 Fix" }, ["#"], [])).toEqual(["#12"])
+  })
+
+  it("reads a short id only where the template puts it", () => {
+    const ws = { name: "P1-3682 (12/9): Look up 5 bottles", branch: "audit" }
+    expect(issuesOf(ws, ["HVT"], [short])).toEqual(["HVT-3682"])
+    expect(issuesOf(ws, ["HVT", "INF"], [short])).toEqual([
+      "HVT-3682",
+      "INF-3682",
+    ])
+    expect(issuesOf({ name: "Try 5 caches" }, ["HVT"], [short])).toEqual([])
+  })
+
+  it("doesn't take part of a longer word for an id", () => {
+    for (const branch of ["strengthen-12", "eng-12b", "main"]) {
+      expect(issuesOf({ name: "x", branch }, ["ENG"], [])).toEqual([])
+    }
+  })
+})
+
+describe("planNames", () => {
+  const naming = {
+    template: "{priority}-{id:short} ({due:M/D}): {title}",
+    ranks: ["Urgent", "P0", "P1", "P2", "Audit"],
+    earlier: ["{id}: {title}"],
+  }
+  const row = (id: string, name: string, branch = "sam/eng-12-x") => ({
+    integration: "superset",
+    id,
+    name,
+    branch,
+  })
+  const read = {
+    ...ticket({ title: "Fix login", priority: "urgent" }),
+    dueDate: "2026-12-09",
+  }
+  const plan = (
+    workspaces: Workspace[],
+    tickets: Parameters<typeof planNames>[1] = [read],
+  ) => planNames(workspaces, tickets, ["ENG"], () => naming)
+
+  it("asks for each issue once, and only those a rename could need", () => {
+    expect(
+      plan(
+        [
+          row("a", "P0-12: Old"),
+          row("b", "ENG-12: Old"),
+          row("c", "Login spike", "sam/eng-13-spike"),
+        ],
+        [],
+      ),
+    ).toEqual({
+      read: ["ENG-12"],
+      rename: [],
+      keep: 0,
+      skip: [
+        {
+          integration: "superset",
+          id: "c",
+          issue: "ENG-13",
+          name: "Login spike",
+          reason: "named by hand",
+        },
+      ],
+    })
+  })
+
+  it("renames stale names, an earlier template's included, and keeps the rest", () => {
+    const name = "Urgent-12 (12/9): Fix login"
+    const out = plan([
+      row("a", "P0-12 : Old"),
+      row("b", "ENG-12: Old"),
+      row("c", name),
+    ])
+    expect(out.rename.map((r) => [r.id, r.from, r.name])).toEqual([
+      ["a", "P0-12 : Old", name],
+      ["b", "ENG-12: Old", name],
+    ])
+    expect(out.keep).toBe(1)
+    expect(out.read).toEqual([])
+  })
+
+  it("renames a closed issue's workspace and says it's closed", () => {
+    const [done] = plan(
+      [row("a", "P0-12: Old")],
+      [{ ...read, stage: "done" }],
+    ).rename
+    expect(done).toMatchObject({ closed: "done" })
+  })
+
+  it("leaves the section to planSections", () => {
+    const name = "Urgent-12 (12/9): Fix login"
+    const out = plan([
+      { ...row("a", "P0-12: Old"), section: "P0" },
+      { ...row("b", name), section: "P0" },
+    ])
+    expect(out.rename).toEqual([
+      {
+        integration: "superset",
+        id: "a",
+        issue: "ENG-12",
+        from: "P0-12: Old",
+        name,
+      },
+    ])
+    expect(out.keep).toBe(1)
+  })
+
+  it("skips what it can't tell, and a failed read isn't a missing issue", () => {
+    const reasons = (
+      workspace: Workspace,
+      tickets?: Parameters<typeof planNames>[1],
+    ) => plan([workspace], tickets).skip.map((s) => s.reason)
+    expect(reasons(row("a", "local", "main"))).toEqual(["no issue found"])
+    expect(reasons(row("/w/x", "/w/x"))).toEqual([
+      "a git worktree is known by its path and has no name to change",
+    ])
+    expect(
+      reasons(row("a", "P0-12: Old"), [{ id: "ENG-12", missing: true }]),
+    ).toEqual(["the tracker has no ENG-12"])
+    expect(
+      reasons(row("a", "P0-12: Old"), [{ id: "ENG-12", error: "timed out" }]),
+    ).toEqual(["couldn't read ENG-12: timed out"])
+  })
+
+  it("refuses a ticket missing a field the name uses, rather than drop it", () => {
+    const { dueDate: _, ...partial } = read
+    expect(() => plan([row("a", "P0-12: Old")], [partial])).toThrow(/"dueDate"/)
+    expect(() =>
+      plan([row("a", "P0-12: Old")], [{ ...read, priority: "P0" as never }]),
+    ).toThrow(/priority "P0"/)
+    expect(
+      plan([row("a", "P0-12: Old")], [{ ...read, priority: null }]).rename[0]
+        .name,
+    ).toBe("12 (12/9): Fix login")
+  })
+})
+
+describe("planSections", () => {
+  const naming = {
+    template: "{id}: {title}",
+    ranks: ["Urgent", "P0", "P1", "P2", "Audit"],
+    earlier: [],
+  }
+  const row = (id: string, section: string | null, name = "ENG-12: Old") => ({
+    integration: "superset",
+    id,
+    name,
+    branch: "sam/eng-12-x",
+    section,
+  })
+  const read = ticket({ title: "Fix login", priority: "urgent" })
+  const plan = (
+    workspaces: Workspace[],
+    tickets: Parameters<typeof planSections>[1] = [read],
+  ) => planSections(workspaces, tickets, ["ENG"], () => naming)
+
+  it("moves only what sits in another priority's section, names untouched", () => {
+    const out = plan([
+      row("a", "P0"),
+      row("b", "P1", "Login spike"),
+      row("c", "Urgent"),
+      row("d", "Bugs"),
+      row("e", null),
+    ])
+    expect(out.move.map((m) => [m.id, m.name, m.from, m.section])).toEqual([
+      ["a", "ENG-12: Old", "P0", "Urgent"],
+      ["b", "Login spike", "P1", "Urgent"],
+    ])
+    expect(out.keep).toBe(1)
+    expect(out.skip.map((s) => [s.id, s.reason])).toEqual([
+      ["d", "not in a priority's section"],
+      ["e", "not in a priority's section"],
+    ])
+  })
+
+  it("knows a section the app lowercased, and keeps its spelling", () => {
+    const out = plan([row("a", "p0"), row("b", "urgent")])
+    expect(out.move.map((m) => [m.id, m.section])).toEqual([["a", "urgent"]])
+    expect(out.keep).toBe(1)
+    expect(
+      refreshName(read, row("a", "p0"), naming.template, naming.ranks),
+    ).toMatchObject({ section: "urgent" })
+  })
+
+  it("reads only the issues of workspaces in a priority's section", () => {
+    expect(plan([row("a", "Bugs")], []).read).toEqual([])
+    expect(plan([row("a", "P0"), row("b", "P1")], []).read).toEqual(["ENG-12"])
+  })
+
+  it("refuses a ticket with no priority given, rather than move it to none's", () => {
+    const { priority: _, ...partial } = read
+    expect(() => plan([row("a", "P0")], [partial])).toThrow(/"priority"/)
+    expect(
+      plan([row("a", "P0")], [{ ...read, priority: null }]).move[0].section,
+    ).toBe("Audit")
+  })
+})
+
 describe("work.ts", () => {
   let dir: string
   afterEach(() => {
@@ -1327,6 +1539,140 @@ describe("work.ts", () => {
     fs.writeFileSync(input, JSON.stringify({ ticket: ticket() }))
     capture(["name", "--input", input])
     expect(process.exitCode).toBe(2)
+  })
+
+  it("moves this workspace's section only with sync.moveWorkspaceSection", () => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "work-")))
+    execFileSync("git", ["init", "-q"], { cwd: dir })
+    fs.mkdirSync(path.join(dir, ".agent-flows"))
+    const input = path.join(dir, "name.json")
+    fs.writeFileSync(
+      input,
+      JSON.stringify({
+        ticket: ticket({ title: "Fix login" }),
+        workspace: { name: "ENG-12: Fix login", section: "low" },
+      }),
+    )
+    const withConfig = (sync?: object) => {
+      fs.writeFileSync(
+        path.join(dir, ".agent-flows/config.json"),
+        JSON.stringify({ version: 7, repo: { baseBranch: "main" }, sync }),
+      )
+      vi.spyOn(process, "cwd").mockReturnValue(dir)
+      return capture(["name", "--input", input])
+    }
+    const keep = 'KEEP name="ENG-12: Fix login"'
+    expect(withConfig()).toBe(keep)
+    expect(withConfig({ moveWorkspaceSection: false })).toBe(keep)
+    expect(withConfig({ moveWorkspaceSection: true })).toContain(
+      'section="high"',
+    )
+  })
+
+  it("names every workspace by its own repository's config, earlier templates included", () => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "work-")))
+    const repo = (name: string, templates: string[]) => {
+      const root = path.join(dir, name)
+      const git = (...args: string[]) =>
+        execFileSync(
+          "git",
+          ["-c", "user.name=t", "-c", "user.email=t@t", ...args],
+          { cwd: root, stdio: "pipe" },
+        )
+      fs.mkdirSync(path.join(root, ".agent-flows"), { recursive: true })
+      git("init", "-q")
+      for (const workspaceName of templates) {
+        fs.writeFileSync(
+          path.join(root, ".agent-flows/config.json"),
+          JSON.stringify({
+            version: 7,
+            repo: { baseBranch: "main" },
+            tickets: { workspaceName },
+          }),
+        )
+        git("add", "-A")
+        git("commit", "-qm", workspaceName)
+      }
+      return root
+    }
+    const web = repo("web", ["{id} {title}", "{id} [{priority}] {title}"])
+    const api = repo("api", ["{title} ({id})"])
+    expect(earlierTemplates(web, "{id} [{priority}] {title}")).toEqual([
+      "{id} {title}",
+      "{id}: {title}",
+    ])
+    // What sync recorded for a branch that doesn't name its issue.
+    const state = path.join(api, ".git/agent-flows/sync")
+    fs.mkdirSync(state, { recursive: true })
+    fs.writeFileSync(path.join(state, "spike.json"), '{"issue":"ENG-12"}')
+
+    const input = path.join(dir, "names.json")
+    const row = (id: string, name: string, more: Partial<Workspace> = {}) => ({
+      integration: "superset",
+      id,
+      name,
+      ...more,
+    })
+    fs.writeFileSync(
+      input,
+      JSON.stringify({
+        keys: ["ENG"],
+        workspaces: [
+          row("a", "ENG-12 Old", { section: "Low" }),
+          row("a", "ENG-12 Old", { section: "Low" }),
+          row("b", "Old (ENG-12)", { repository: "api", branch: "spike" }),
+          row("c", "ENG-12 Old", { repository: "web-again" }),
+          row("d", "ENG-12 Old", { repository: "gone" }),
+        ],
+        repositories: [
+          { name: "web", path: web, remote: "h/o/web", current: true },
+          { name: "web-again", path: "/nowhere", remote: "h/o/web" },
+          { name: "api", path: api, remote: "h/o/api" },
+        ],
+        tickets: [ticket({ title: "Fix login" })],
+      }),
+    )
+    vi.spyOn(process, "cwd").mockReturnValue(web)
+    const every = (command: string, ...flags: string[]) => {
+      vi.spyOn(process, "cwd").mockReturnValue(web)
+      const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true)
+      main([command, "--input", input, ...flags])
+      const out = JSON.parse(write.mock.calls.map((c) => c[0]).join(""))
+      vi.restoreAllMocks()
+      return out
+    }
+    const here = every("names")
+    expect(here.elsewhere).toBe(2)
+    expect(here.rename.map((r: { id: string }) => r.id)).toEqual(["a", "c"])
+    expect(here.rename[0].name).toBe("ENG-12 [High] Fix login")
+    expect(every("sections").move).toEqual([
+      {
+        integration: "superset",
+        id: "a",
+        issue: "ENG-12",
+        name: "ENG-12 Old",
+        from: "Low",
+        section: "High",
+      },
+    ])
+    const all = every("names", "--all-repositories")
+    expect(
+      all.rename.map((r: { id: string; name: string }) => [r.id, r.name]),
+    ).toEqual([
+      ["a", "ENG-12 [High] Fix login"],
+      ["b", "Fix login (ENG-12)"],
+      ["c", "ENG-12 [High] Fix login"],
+      ["d", "ENG-12 [High] Fix login"],
+    ])
+    expect(all.elsewhere).toBe(0)
+    expect(all.borrowed).toEqual([
+      {
+        repository: "gone",
+        reason: "its checkout isn't one the integration lists",
+      },
+    ])
   })
 
   it("adds a branch line to a description file in place", () => {

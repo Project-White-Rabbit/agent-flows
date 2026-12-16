@@ -178,6 +178,13 @@ export const sync: SectionSpec = {
       example: true,
     },
     {
+      key: "moveWorkspaceSection",
+      type: "boolean",
+      description:
+        "When sync updates the name of the workspace it runs in, also move it to its issue's priority section (`tickets.ranks`) when it sits in another priority's (default false: it stays where it is). `sync workspace-sections` moves workspaces either way",
+      example: true,
+    },
+    {
       key: "adoptState",
       type: "string[]",
       description:
@@ -206,7 +213,7 @@ export const sync: SectionSpec = {
     },
   ],
   lookup:
-    "Leave it out for sync's own format. A team that also runs bitfab-dev's sync uses its format, so the two don't duplicate each other's lines. A team moving from another sync tool sets `adoptState` and `adoptHeader` to that tool's state file and PR header, and the format fields to what it wrote, so sync takes its branches over without a second copy of each line. Set `catchUp: rebase` when the team keeps branch history linear (bitfab-dev's sync rebases), `commitBodies` when the repo's commit messages carry verification notes, `requireBase` when the host's default branch isn't the base (a pull request opened by hand would target it), `linkUnverified` when the issue tracker is linked only and its issues may be out of reach (with `linkNotFound` when this machine's tracker answers for another workspace), and `beforeAfter: false` when the team's PRs don't describe behavior as a before and after",
+    "Leave it out for sync's own format. A team that also runs bitfab-dev's sync uses its format, so the two don't duplicate each other's lines. A team moving from another sync tool sets `adoptState` and `adoptHeader` to that tool's state file and PR header, and the format fields to what it wrote, so sync takes its branches over without a second copy of each line. Set `catchUp: rebase` when the team keeps branch history linear (bitfab-dev's sync rebases), `commitBodies` when the repo's commit messages carry verification notes, `requireBase` when the host's default branch isn't the base (a pull request opened by hand would target it), `linkUnverified` when the issue tracker is linked only and its issues may be out of reach (with `linkNotFound` when this machine's tracker answers for another workspace), `moveWorkspaceSection` when the team files workspaces in sidebar sections by priority and wants each sync to keep them there, and `beforeAfter: false` when the team's PRs don't describe behavior as a before and after",
   detect(ctx) {
     const evidence: string[] = []
     if (

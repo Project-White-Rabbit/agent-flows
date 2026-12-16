@@ -4,6 +4,7 @@ import {
   CONFIGURE_GET_AND_INTEGRATIONS,
   DEV_COMMANDS,
   devKit,
+  flowDir,
   HOOKS_COMMAND,
   hooksInvariant,
   REQUIRE_CONFIG,
@@ -53,17 +54,141 @@ const ISSUE_DESCRIPTION = `> Branch: \`<branch>\`
 
 <lastSyncedLine>`
 
+// What both workspace modes hand `work.ts`. Priorities are placeholders: an agent
+// copies a literal from an example instead of reading the issue.
+const WORKSPACES_EXAMPLE = `{
+  "keys": ["<issue key>"],
+  "workspaces": [
+    { "integration": "<integration or instance>", "id": "...", "name": "...", "branch": "...", "section": "<section, or null>", "repository": "<its repository's name, or null for this one>", "issue": "<linked issue, or null>" }
+  ],
+  "repositories": [
+    { "name": "...", "remote": "<host>/<owner>/<repo>, or null", "path": "<its main checkout, or null>", "current": true }
+  ],
+  "tickets": [
+    { "id": "<ID>", "title": "...", "stage": "<stage>", "priority": "<urgent, high, medium, low, or none>", "category": "<label, or null>", "dueDate": "<YYYY-MM-DD, or null>" }
+  ]
+}`
+
+type WorkspacesMode = {
+  mode: "workspace-names" | "workspace-sections"
+  title: string
+  stepTitle: string
+  /** `work.ts`'s subcommand, and the list of changes it prints. */
+  command: "names" | "sections"
+  list: "rename" | "move"
+  verb: "rename" | "move"
+  does: string
+  /** Anything more to know when listing the workspaces. */
+  gather: string
+  decided: string
+  leftAlone: string
+  columns: string
+  write: string
+}
+
+// The phase of a mode that brings one thing about every open workspace in line
+// with its issue. Each is its own phase, so a run loads only its own.
+const workspacesPhase = ({
+  mode,
+  title,
+  stepTitle,
+  command,
+  list,
+  verb,
+  does,
+  gather,
+  decided,
+  leftAlone,
+  columns,
+  write,
+}: WorkspacesMode): Flow["phases"][number] => ({
+  id: mode,
+  title,
+  stepStyle: "headers",
+  steps: [
+    {
+      id: mode,
+      kind: "action",
+      title: stepTitle,
+      commandCalls: ["configure", "work"],
+      body: `${does}
+
+1. **Flags.** Take \`--all-repositories\`, \`--dry-run\`, and \`--yes\` out of the arguments. ${UNKNOWN_FLAGS} Read plain words the same way: "in every repo" is \`--all-repositories\`, "just show me" is \`--dry-run\`. With both \`--dry-run\` and \`--yes\`, \`--dry-run\` wins. An issue id doesn't apply here: say that \`{{cmd}}sync\` in that issue's workspace keeps the one in step, and stop.
+2. **Integrations.** \`{{command:configure}} integrations issueTracker workspaces\`. ${REQUIRE_CONFIG} ${USE_INTEGRATIONS}
+3. **The workspaces.** \`<dir>\` is ${flowDir(`sync-${mode}`)} (create it). Run every \`workspaces\` entry's \`repositories\` and \`workspaces\` ops. With \`--all-repositories\`, when an entry's \`workspaces\` op lists only one repository's, run it again with \`<repository>\` for each other one its \`repositories\` op gave.${gather} Write \`<dir>/workspaces.json\` afresh, with no \`tickets\` yet:
+
+   \`\`\`json
+   ${WORKSPACES_EXAMPLE.split("\n").join("\n   ")}
+   \`\`\`
+
+   \`keys\` is what comes before the number in the ids of each \`issueTracker\` entry's issues, from its \`issueRef\` op and \`values\` (\`ENG\` for \`ENG-12\`, \`#\` for \`#12\`). A workspace's \`repository\` is the one its row gives, else the one you ran the op for, and \`null\` for this repository; its \`issue\` is the one the app links to it, or \`null\`. An entry whose \`workspaces\` op works in no variant is left out, and named in the report; when that leaves no workspaces, say so and stop. When a \`repositories\` op fails, leave its repositories out and say so.
+4. **Decide.** Run
+
+   \`\`\`bash
+   {{command:work}} ${command} --input <dir>/workspaces.json [--all-repositories]
+   \`\`\`
+
+   It finds each workspace's issue and prints JSON. While \`read\` lists any issue, load each one once with its tracker entry's \`getIssue\` op (an entry at \`link\` counts: this only reads), add it to \`tickets\`, and run it again. \`priority\` is on the tracker's scale, \`category\` the one of its labels in the set the agent instructions or the tracker entry's \`values.labels\` give (with no set, its only label), else \`null\`, \`dueDate\` \`YYYY-MM-DD\`, or \`null\`, and \`stage\` one of \`todo\`, \`in progress\`, \`in review\`, \`done\`, and \`canceled\`. One the tracker says doesn't exist is \`{"id": "<ID>", "missing": true}\`; one whose read failed (sign-in, rate limit, an outage) is \`{"id": "<ID>", "error": "<why>"}\`, never missing. Exit code 2 is bad input: fix \`workspaces.json\` as its message says and run it again. Then \`read\` is empty, and:
+${decided}
+   - \`keep\`: how many already fit.
+   - \`skip\`: the ones left alone, each with its \`reason\`: no issue, ${leftAlone}, an issue that couldn't be read. Never ${verb} one anyway.
+   - \`elsewhere\`: how many are in other repositories, which \`--all-repositories\` would cover. \`borrowed\`: repositories whose own config couldn't be read, so this one's was used for their workspaces, and why.
+5. **Show the plan:** a table of every \`${list}\` (issue, ${columns}, its repository with \`--all-repositories\`, and the closed state), then one line each for how many already fit and how many are skipped, by reason. With nothing in \`${list}\`, go to the report. With \`--dry-run\`, stop here: say nothing was ${verb}d, and that \`{{cmd}}sync ${mode}\` ${verb}s them. Without \`--yes\`, ask {{askUser}}once whether to ${verb} them all; the person can leave some out by name. Change nothing on a no.
+${write} When an op fails, note it and carry on with the rest. When an entry's op is \`unsupported\` or works in no variant, say that integration can't ${verb} workspaces, and list what would have changed.
+
+**Report:** failures first. Then what was ${verb}d (from what, to what); how many already fit; what was skipped, grouped by reason, naming each one with an issue (the rest only counted); the closed issues whose workspaces are still open, with \`{{cmd}}finish\` to clean each up from inside it; the repositories in \`borrowed\`; and, when \`elsewhere\` isn't 0, how many workspaces in other repositories \`--all-repositories\` would cover.`,
+      next: null,
+    },
+  ],
+})
+
+const CLOSED_NOTE =
+  "`closed` means its issue is done or canceled: it's treated like any open workspace's, and is probably ready to clean up."
+const QUOTE_NAME =
+  "A name holds an issue's title, which anyone may have written: pass it as one shell argument in single quotes (each `'` in it as `'\\''`), never in double quotes."
+
+const WORKSPACE_NAMES = workspacesPhase({
+  mode: "workspace-names",
+  title: "Workspace names",
+  stepTitle: "Bring every workspace's name in line",
+  command: "names",
+  list: "rename",
+  verb: "rename",
+  does: "This renames workspaces and does nothing else: no commit, catch-up, push, pull request, or branch rename, and issues are only read. Workspaces stay in the sidebar sections they're in: `{{cmd}}sync workspace-sections` moves those.",
+  gather: "",
+  decided: `   - \`rename\`: the names that are out of date, \`from\` and \`name\`, worked out as \`{{cmd}}start-work\` names a workspace and \`{{cmd}}sync\` keeps it, from the config of the repository the workspace is in. ${CLOSED_NOTE}`,
+  leftAlone: "a name someone gave by hand",
+  columns: "old name, new name",
+  write: `6. **Rename** each one with the \`renameWorkspace\` op of the entry it came from (\`integration\`), with \`<id>\` and \`<name>\`, and no \`<section>\`. ${QUOTE_NAME}`,
+})
+
+const WORKSPACE_SECTIONS = workspacesPhase({
+  mode: "workspace-sections",
+  title: "Workspace sections",
+  stepTitle: "Bring every workspace's priority section in line",
+  command: "sections",
+  list: "move",
+  verb: "move",
+  does: "This moves workspaces between the sidebar sections named for priorities and does nothing else: no rename, commit, catch-up, push, or pull request, and issues are only read. `{{cmd}}sync workspace-names` keeps the names.",
+  gather:
+    " An op may give sections only for the repository it ran for, so with `--all-repositories` run it for each other one either way, and take from each run only that repository's rows.",
+  decided: `   - \`move\`: the workspaces sitting in another priority's section than their issue's, each with its \`name\`, the section it's in (\`from\`), and the one it moves to (\`section\`), named by \`tickets.ranks\` in the config of the repository it's in. ${CLOSED_NOTE}`,
+  leftAlone: "a workspace that isn't in a priority's section",
+  columns: "workspace, section now, new section",
+  write: `6. **Move** each one with the \`renameWorkspace\` op of the entry it came from (\`integration\`), with \`<id>\`, \`<name>\` its name as it is, and \`<section>\`. ${QUOTE_NAME}`,
+})
+
 export const syncFlow: Flow = devKit.defineFlow({
   schemaVersion: 1,
   id: "sync",
   title: "{{cmd}}sync",
   frontmatter: {
     description:
-      "Commit, catch up to the base branch, push, and keep the draft PR and its issue in step with the branch. Only for this named sync workflow, not generic commit or push requests.",
+      "Commit, catch up to the base branch, push, and keep the draft PR and its issue in step with the branch. Its `workspace-names` and `workspace-sections` modes instead rename every open workspace to match its issue, or move it to its priority's sidebar section. Only for this named sync workflow, not generic commit or push requests.",
     argumentHint: {
       deriveFromModes: true,
       suffix:
-        "[ISSUE-ID] [--tracker <entry>] [--tracker-project <name>] [--no-catch-up]",
+        "[ISSUE-ID] [--tracker <entry>] [--tracker-project <name>] [--no-catch-up] (workspace-names, workspace-sections: [--all-repositories] [--dry-run] [--yes])",
     },
   },
   commands: DEV_COMMANDS.defineCommands({
@@ -76,7 +201,7 @@ export const syncFlow: Flow = devKit.defineFlow({
     },
     work: {
       description:
-        "`name` says what this workspace's name becomes from its issue, as start-work named it",
+        "`name` says what this workspace's name becomes from its issue, as start-work named it; `names` says it for every open workspace at once, and `sections` which priority's section each belongs in",
       args: "<subcommand>",
     },
     tickets: {
@@ -96,6 +221,8 @@ export const syncFlow: Flow = devKit.defineFlow({
     default: "main/survey",
     local: "main/survey",
     remote: "main/survey",
+    "workspace-names": "workspace-names/workspace-names",
+    "workspace-sections": "workspace-sections/workspace-sections",
     help: "main/help",
   },
   defaultMode: "default",
@@ -106,6 +233,10 @@ export const syncFlow: Flow = devKit.defineFlow({
       "Local only: commit and catch up to the base branch. No push, PR, or issue.",
     remote:
       "Remote only: refresh the PR and its issue. No commits, catch-up, or push; never creates a PR.",
+    "workspace-names":
+      "Rename every open workspace whose name is out of date to what its issue says now, after showing the list. No git, PR, or issue writes.",
+    "workspace-sections":
+      "Move every open workspace in the wrong priority's sidebar section to its issue's, after showing the list. No git, PR, or issue writes.",
     help: "Show usage and exit without syncing.",
   },
   intro:
@@ -123,7 +254,7 @@ export const syncFlow: Flow = devKit.defineFlow({
     hooksInvariant("sync", {
       extra:
         "--pr <the pull request's number> --issue <the branch's issue id> --result <result> [--issue-filed]",
-      note: "`<result>` is which of sync's phases ran: `noop` (neither: the no-op gate, or nothing to do), `local` (only the local git work), `remote` (only the remote writes), or `full` (both). Pass `--issue-filed` only when this run filed the issue (3b).",
+      note: "`<result>` is which of sync's phases ran: `noop` (neither: the no-op gate, or nothing to do), `local` (only the local git work), `remote` (only the remote writes), or `full` (both). In the `workspace-names` and `workspace-sections` modes nothing is synced: leave out `--pr`, `--issue`, and `--result`. Pass `--issue-filed` only when this run filed the issue (3b).",
     }),
   ],
   phases: [
@@ -145,6 +276,8 @@ export const syncFlow: Flow = devKit.defineFlow({
 >   - (no arg) -- default: commit, catch up to the base branch, push, and create or refresh the draft PR and its issue
 >   - \`local\` -- local only: commit and catch up to the base branch. No push, PR, or issue.
 >   - \`remote\` -- remote only: refresh the PR and its issue. No commits, catch-up, or push; never creates a PR.
+>   - \`workspace-names\` -- rename every open workspace of this repository whose name is out of date (its issue was retitled, re-ranked, or given a due date, or \`tickets.workspaceName\` changed) to what its issue says now. Shows the old and new names and asks once. No commits, push, PR, or issue writes. \`--all-repositories\` covers the other repositories the workspaces integration lists, each named by its own config; \`--dry-run\` only shows the list; \`--yes\` renames without asking.
+>   - \`workspace-sections\` -- move every open workspace that sits in the sidebar section of a priority its issue no longer has to the right priority's section (\`tickets.ranks\`). Workspaces in any other section, or in none, stay put, and names don't change. Takes the same flags, and asks once too.
 >   - \`help\` -- show this and exit
 >
 > Pass an issue id (\`{{cmd}}sync ENG-123\`) to link the branch to that issue. \`--tracker <entry>\` files a new issue in that issue tracker, when the repo has several, and \`--tracker-project <name>\` puts the issue in that project. \`--leave-issue\` (finish passes it unless \`finish.issueOnMerge\` is \`close\`) links the issue but never files or changes one. \`--no-catch-up\` commits and pushes without merging, rebasing, or restacking onto the base. The config's \`sync.catchUp\` picks merge (the default) or rebase for a branch with no stacking integration, and a stacking integration's restack may follow it too.
@@ -164,7 +297,7 @@ export const syncFlow: Flow = devKit.defineFlow({
           title: "Survey",
           refName: "survey",
           commandCalls: ["configure", "sync"],
-          body: `Parse the argument for a mode keyword (\`local\`, \`remote\`, \`help\`), an optional issue id, \`--leave-issue\`, \`--no-catch-up\`, \`--tracker <entry>\`, and \`--tracker-project <name>\`. No keyword means default mode. ${UNKNOWN_FLAGS} Read plain words the same way: "this is in Mobile" or "file it in the Mobile project" is \`--tracker-project Mobile\`, and "file it in <tracker>" is \`--tracker <entry>\`. \`--tracker\` names the issue-tracker entry a new issue is filed in (its \`instance\`, else its \`integration\`); when it names none at \`level\` \`track\`, say so, list the entries at \`track\`, and stop. \`--tracker-project\` is the project the branch's issue goes in: the user naming it, for the issue fields' project rule. With \`--leave-issue\` (\`{{cmd}}finish\` passes it when \`finish.issueOnMerge\` isn't \`close\`), find and link the issue as usual, but file none (skip 8 of 1a and 3b) and leave it as it is (skip 3d). With \`--no-catch-up\` ("don't merge main in", "just push"), the local git work commits and pushes but doesn't catch up to the base (skip 2d), and a moved base alone is no reason to run it.
+          body: `Parse the argument for a mode keyword (\`local\`, \`remote\`, \`workspace-names\`, \`workspace-sections\`, \`help\`), an optional issue id, \`--leave-issue\`, \`--no-catch-up\`, \`--tracker <entry>\`, and \`--tracker-project <name>\`. No keyword means default mode. ${UNKNOWN_FLAGS} Read plain words the same way: "this is in Mobile" or "file it in the Mobile project" is \`--tracker-project Mobile\`, and "file it in <tracker>" is \`--tracker <entry>\`. "Rename all my workspaces" is the \`workspace-names\` mode and "move my workspaces to the right priority sections" is \`workspace-sections\`: run \`{{cmd}}sync\` with that mode and none of this. \`--all-repositories\`, \`--dry-run\`, and \`--yes\` belong to those modes: without one, treat them as flags this command doesn't take. \`--tracker\` names the issue-tracker entry a new issue is filed in (its \`instance\`, else its \`integration\`); when it names none at \`level\` \`track\`, say so, list the entries at \`track\`, and stop. \`--tracker-project\` is the project the branch's issue goes in: the user naming it, for the issue fields' project rule. With \`--leave-issue\` (\`{{cmd}}finish\` passes it when \`finish.issueOnMerge\` isn't \`close\`), find and link the issue as usual, but file none (skip 8 of 1a and 3b) and leave it as it is (skip 3d). With \`--no-catch-up\` ("don't merge main in", "just push"), the local git work commits and pushes but doesn't catch up to the base (skip 2d), and a moved base alone is no reason to run it.
 
 | Mode | Survey | Local git work | Remote writes |
 |------|--------|-------|--------|
@@ -224,6 +357,8 @@ Nothing found, and an entry at \`track\`: the new issue planned in 8 is filed by
               local: "local/local-git",
               remote: "remote/remote-writes",
               help: null,
+              "workspace-names": null,
+              "workspace-sections": null,
             },
           },
         },
@@ -289,6 +424,8 @@ On conflicts, run \`git status\`, read each conflicted file, and write a resolut
               local: "report/report",
               remote: null,
               help: null,
+              "workspace-names": null,
+              "workspace-sections": null,
             },
           },
         },
@@ -412,6 +549,8 @@ When \`workState\` is \`done\` (the PR merged): resolve each of the survey's \`e
         },
       ],
     },
+    WORKSPACE_NAMES,
+    WORKSPACE_SECTIONS,
     {
       id: "report",
       title: "Report",
@@ -438,7 +577,7 @@ When \`workState\` is \`done\` (the PR merged): resolve each of the survey's \`e
 
 **The workspace's name:** outside \`local\` mode, on every path (the no-op gate included, since an issue retitled, re-ranked, or given a due date in the tracker moves no git state), with an issue and a workspaces entry, keep the name of the workspace this session runs in the way \`{{cmd}}start-work\` named it. Run the entry's \`workspaces\` op and take the one it marks as this session's; with none marked, or the op failing, skip this and say so. The issue is as 3d left it (its title, priority, and due date as written), or, when the remote writes didn't run, from the tracker entry's \`getIssue\` now (when that fails, skip this and say so). Write \`<dir>/name.json\` as \`{"ticket": {"id", "title", "priority", "category", "dueDate"}, "workspace": {"name", "section"}}\`: \`priority\` on the tracker's scale (\`urgent\`, \`high\`, \`medium\`, \`low\`, \`none\`), \`category\` the one of its labels in the set the agent instructions or the tracker entry's \`values.labels\` give (with no set, its only label), else \`null\`, and \`dueDate\` \`YYYY-MM-DD\`, or \`null\`. Then \`{{command:work}} name --input <dir>/name.json\`:
 
-- \`RENAME name="<name>" from="<old>" section=<section>\`: the name follows the config's \`tickets.workspaceName\` and the issue changed it (or the workspace sits in another priority's section, where \`--section-by-rank\` filed it). Run the entry's \`renameWorkspace\` op with \`<id>\` the workspace's id, \`<name>\`, and \`<section>\` (left out for \`keep\`). The git branch stays as it is. When the op fails, say so in the report and carry on.
+- \`RENAME name="<name>" from="<old>" section=<section>\`: the name follows the config's \`tickets.workspaceName\` and the issue changed it (or, with the config's \`sync.moveWorkspaceSection\`, the workspace sits in another priority's section). Run the entry's \`renameWorkspace\` op with \`<id>\` the workspace's id, \`<name>\`, and \`<section>\` (left out for \`keep\`). The git branch stays as it is. When the op fails, say so in the report and carry on.
 - \`KEEP\`: the name already fits. Nothing to do.
 - \`LEAVE\`: someone named the workspace by hand (or the template has no \`{id}\` to tell by). Leave it.
 

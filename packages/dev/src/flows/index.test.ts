@@ -96,6 +96,8 @@ describe("dev flows", () => {
       "flows/claude/sync/flow.md",
       "flows/claude/sync/references/local.md",
       "flows/claude/sync/references/remote.md",
+      "flows/claude/sync/references/workspace-names.md",
+      "flows/claude/sync/references/workspace-sections.md",
       "flows/claude/sync/references/report.md",
       "flows/manifest.json",
     ])
@@ -295,6 +297,8 @@ describe("dev flows", () => {
         default → main/survey
         local → main/survey
         remote → main/survey
+        workspace-names → workspace-names/workspace-names
+        workspace-sections → workspace-sections/workspace-sections
         help → main/help
 
       Phase: main
@@ -302,31 +306,83 @@ describe("dev flows", () => {
           default → <end>
           local → <end>
           remote → <end>
+          workspace-names → <end>
+          workspace-sections → <end>
           help → <end>
         main/survey [action]
           default → local/local-git
           local → local/local-git
           remote → remote/remote-writes
+          workspace-names → <end>
+          workspace-sections → <end>
           help → <end>
       Phase: local
         local/local-git [action]
           default → remote/remote-writes
           local → report/report
           remote → <end>
+          workspace-names → <end>
+          workspace-sections → <end>
           help → <end>
       Phase: remote
         remote/remote-writes [action]
           default → report/report
           local → report/report
           remote → report/report
+          workspace-names → report/report
+          workspace-sections → report/report
           help → report/report
+      Phase: workspace-names
+        workspace-names/workspace-names [action]
+          default → <end>
+          local → <end>
+          remote → <end>
+          workspace-names → <end>
+          workspace-sections → <end>
+          help → <end>
+      Phase: workspace-sections
+        workspace-sections/workspace-sections [action]
+          default → <end>
+          local → <end>
+          remote → <end>
+          workspace-names → <end>
+          workspace-sections → <end>
+          help → <end>
       Phase: report
         report/report [action]
           default → <end>
           local → <end>
           remote → <end>
+          workspace-names → <end>
+          workspace-sections → <end>
           help → <end>"
     `)
+  })
+
+  it("changes one thing about every workspace per sync workspace mode", () => {
+    const reference = (mode: string) =>
+      files.find((f) => f.path === `flows/claude/sync/references/${mode}.md`)
+        ?.content ?? ""
+    const names = reference("workspace-names")
+    const sections = reference("workspace-sections")
+    expect(names).toContain(
+      'work.ts" names --input <dir>/workspaces.json [--all-repositories]',
+    )
+    expect(names).toContain("with `<id>` and `<name>`, and no `<section>`")
+    expect(sections).toContain(
+      'work.ts" sections --input <dir>/workspaces.json [--all-repositories]',
+    )
+    expect(sections).toContain("`<name>` its name as it is, and `<section>`")
+    for (const text of [names, sections]) {
+      expect(text).toContain("With `--dry-run`, stop here")
+      expect(text).toContain("Without `--yes`, ask")
+      expect(text).toContain("the `renameWorkspace` op")
+      // Issue titles reach a shell: single quotes, with `'` escaped.
+      expect(text).toContain("(each `'` in it as `'\\''`)")
+      // Never the branch's own sync, which commits and pushes.
+      expect(text).not.toContain("sync.ts")
+      expect(text).not.toMatch(/"priority": "(urgent|high|medium|low|none)"/)
+    }
   })
 
   it("stops create-tickets' match mode before it can confirm or file", () => {
@@ -661,9 +717,13 @@ describe("dev flows", () => {
       "flows/claude/start-work/flow.md",
       "flows/claude/sync/flow.md",
     ])
+    // Modes the entry skill sends on with their flags unread.
+    const modes = ["names", "sections"].map(
+      (of) => `flows/claude/sync/references/workspace-${of}.md`,
+    )
     for (const file of files) {
       expect(file.content.includes(UNKNOWN_FLAGS)).toBe(
-        takesFlags.includes(file),
+        takesFlags.includes(file) || modes.includes(file.path),
       )
     }
   })
