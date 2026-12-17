@@ -4,6 +4,7 @@ import {
   PLUGIN_SLOT,
   templatesDir,
 } from "../commands/front-end.ts"
+import { auditFlow } from "./audit.ts"
 import { cancelFlow } from "./cancel.ts"
 import { configureFlow } from "./configure.ts"
 import { createTicketsFlow } from "./create-tickets.ts"
@@ -28,6 +29,7 @@ import { startWorkFlow } from "./start-work.ts"
 import { syncFlow } from "./sync.ts"
 
 export const DEV_FLOWS = [
+  auditFlow,
   cancelFlow,
   configureFlow,
   createTicketsFlow,

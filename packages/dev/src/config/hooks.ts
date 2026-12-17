@@ -358,6 +358,7 @@ export const HOOK_POINTS: HookPoint[] = [
 
 /** The flows the general points run around: every flow but configure. */
 export const HOOK_FLOWS = [
+  "audit",
   "cancel",
   "create-tickets",
   "evaluate",
@@ -376,6 +377,7 @@ export const HOOK_FLOWS = [
  * general point with `flows`.
  */
 export const FLOW_MODES: Record<string, string[]> = {
+  audit: ["default", "loop"],
   cancel: ["default", "force"],
   "create-tickets": ["default", "match"],
   evaluate: ["default"],

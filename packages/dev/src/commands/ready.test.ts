@@ -945,6 +945,61 @@ describe("resolveBase", () => {
   })
 })
 
+describe("plan --files", () => {
+  const plan = (root: string, ...args: string[]) => {
+    const result = spawnSync(
+      process.execPath,
+      [path.join(import.meta.dirname, "ready.ts"), "plan", ...args],
+      { cwd: root, encoding: "utf8" },
+    )
+    return { ...result, json: () => JSON.parse(result.stdout) }
+  }
+
+  it("gives the packages, instructions, and commands of the files listed, not the branch's", () => {
+    const root = repo({
+      ".agent-flows/config.json": JSON.stringify({
+        version: 1,
+        repo: { baseBranch: "main" },
+        ready: { checks: ["lint {files}"] },
+      }),
+      "a/package.json": "{}",
+      "a/AGENTS.md": "a",
+      "a/x.ts": "1\n",
+      "b/package.json": "{}",
+      "b/AGENTS.md": "b",
+      "b/y.ts": "1\n",
+    })
+    const git = (...args: string[]) => {
+      const result = spawnSync("git", args, { cwd: root, encoding: "utf8" })
+      expect(result.status, result.stderr).toBe(0)
+    }
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "T")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    git("remote", "add", "origin", root)
+    git("checkout", "-q", "-b", "feature")
+    fs.writeFileSync(path.join(root, "a/x.ts"), "2\n")
+    const list = path.join(root, ".git", "files.txt")
+    fs.writeFileSync(list, "b/y.ts\n")
+
+    const branch = plan(root, "--base", "main").json()
+    expect(branch.packages.map((p: { dir: string }) => p.dir)).toEqual(["a"])
+    expect(branch.commands.checks).toEqual(["lint a/x.ts"])
+
+    const listed = plan(root, "--base", "main", "--files", list).json()
+    expect(listed.changed).toEqual(["a/x.ts"])
+    expect(listed.packages.map((p: { dir: string }) => p.dir)).toEqual(["b"])
+    expect(listed.instructions).toEqual(["b/AGENTS.md"])
+    expect(listed.commands.checks).toEqual(["lint b/y.ts"])
+
+    const missing = plan(root, "--base", "main", "--files", "nope.txt")
+    expect(missing.status).toBe(2)
+    expect(missing.stderr).toContain("can't read nope.txt")
+  })
+})
+
 describe("progressLine", () => {
   it("names the pending checks, five at most", () => {
     const pending = ["a", "b", "c", "d", "e", "f"].map((n) =>

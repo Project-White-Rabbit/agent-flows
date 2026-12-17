@@ -6,6 +6,7 @@ export const description =
   "Dev workflow commands for any repository: sync, ready, finish, and the rest, from dev-flows-base"
 
 export const SKILL_NAMES = [
+  "audit",
   "cancel",
   "configure",
   "create-tickets",

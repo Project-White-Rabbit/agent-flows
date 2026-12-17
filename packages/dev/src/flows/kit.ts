@@ -99,6 +99,7 @@ export const devKit = createFlowKit({
 })
 
 export const DEV_COMMANDS = defineCommandCatalog({
+  audit: { file: "audit.ts" },
   configure: { file: "configure.ts" },
   evaluate: { file: "evaluate.ts" },
   hooks: { file: "hooks.ts" },
@@ -168,6 +169,20 @@ export const USE_INTEGRATIONS =
  */
 export const STACK_PARENT =
   "With a stacking entry, its `parent` op. When that succeeds and names a branch other than `<base>`, check it hasn't already merged: the source-control entry's `branchPr` op for it (with no source-control entry, skip the check). Merged means it landed, so `<parent>` is the base that pull request merged into, and `<landed>` is the old parent: `{{cmd}}sync` moves the branch off it (until then, the branch still holds the landed parent's commits, so compare its own work against `<landed>`, not `<parent>`). Otherwise `<parent>` is the branch the op named. When there's no stacking entry, or its `parent` op fails (the branch isn't tracked): the pull request's base branch when there's a pull request, else `<base>`."
+
+/**
+ * How a check's output stays out of context: everything to a log, and only
+ * warnings, errors, and the summary back, or the tail when it fails.
+ */
+export const CAPPED_CHECK = `(<command>) > <logDir>/<package>-<step>.log 2>&1 && { grep -iE "(warning|error)" <logDir>/<package>-<step>.log | head -20; tail -10 <logDir>/<package>-<step>.log; } || tail -200 <logDir>/<package>-<step>.log`
+
+/** Which tests a flow runs for a change, for every flow that picks them itself. */
+export const RELEVANT_TESTS =
+  "the test files that changed, the tests next to each changed file, and the tests that import one directly, through the test runner's own selection when it has one (`--changed <mergeBase>`, `related`)"
+
+/** What a flow's local checks may never do. */
+export const SAFE_CHECKS =
+  "**Never** run a script that deploys, publishes, migrates, or writes to a database or shared service, even as part of a build: read a `build` or `validate` script before running it, and use a side-effect-free variant (or skip it and say so) when it has one of those steps."
 
 /** The `hooks` command entry: every flow but configure runs the general points. */
 export const HOOKS_COMMAND = {

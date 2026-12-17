@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { knownPaths } from "../commands/configure.ts"
 import { findCapability } from "../config/integrations.ts"
+import { auditFlow } from "./audit.ts"
 import { configureFlow } from "./configure.ts"
 import { createTicketsFlow } from "./create-tickets.ts"
 import { installPathCommand, renderFrontEnd } from "./front-end.ts"
@@ -75,6 +76,8 @@ describe("dev flows", () => {
 
   it("renders each flow's Claude Code skills", () => {
     expect(files.map((f) => f.path)).toEqual([
+      "flows/claude/audit/flow.md",
+      "flows/claude/audit/references/run.md",
       "flows/claude/cancel/flow.md",
       "flows/claude/cancel/references/run.md",
       "flows/claude/configure/flow.md",
@@ -783,6 +786,7 @@ describe("dev flows", () => {
       .filter((f) => f.content.includes("check it hasn't already merged"))
       .map((f) => f.path)
     expect(withParent).toEqual([
+      "flows/claude/audit/references/run.md",
       "flows/claude/evaluate/references/run.md",
       "flows/claude/finish/flow.md",
       "flows/claude/ready/flow.md",
@@ -791,6 +795,105 @@ describe("dev flows", () => {
     for (const file of files) {
       expect(file.content).not.toContain("`parent` op when there is one")
     }
+  })
+
+  describe("audit", () => {
+    const main =
+      files.find((f) => f.path === "flows/claude/audit/flow.md")?.content ?? ""
+    const run =
+      files.find((f) => f.path === "flows/claude/audit/references/run.md")
+        ?.content ?? ""
+
+    it("goes from the checks back to the audit, and reports from either", () => {
+      expect(devKit.describeFlow(auditFlow)).toMatchInlineSnapshot(`
+        "Flow: audit ({{cmd}}audit)
+        Default mode: default
+        Entries:
+          default → run/scope
+          loop → run/scope
+          help → main/help
+
+        Phase: main
+          main/help [action]
+            default → <end>
+            loop → <end>
+            help → <end>
+        Phase: run
+          run/scope [action]
+            default → run/audit
+            loop → run/audit
+            help → run/audit
+          run/audit [branch]
+            default → run/report, run/report, run/report, run/report, run/fix
+            loop → run/report, run/report, run/report, run/report, run/fix
+            help → run/report, run/report, run/report, run/report, run/fix
+          run/fix [action]
+            default → run/verify
+            loop → run/verify
+            help → run/verify
+          run/verify [branch]
+            default → run/report, run/report, run/report, run/audit
+            loop → run/report, run/report, run/report, run/audit
+            help → run/report, run/report, run/report, run/audit
+          run/report [action]
+            default → <end>
+            loop → <end>
+            help → <end>"
+      `)
+    })
+
+    it("loops only in loop mode, and the last pass allowed only audits", () => {
+      expect(run).toContain("**`default` mode**: one pass is done.")
+      expect(run).toMatch(
+        /- \*\*`loop` mode\*\*: audit the updated code → step 2/,
+      )
+      const cap = run.indexOf("this is pass `<maxPasses>`")
+      const clean = run.indexOf("**nothing is left to fix**")
+      const fix = run.indexOf("**otherwise**: fix them → step 3")
+      expect(clean).toBeGreaterThan(-1)
+      // A clean last pass is clean, so it's read before the cap.
+      expect(cap).toBeGreaterThan(clean)
+      expect(fix).toBeGreaterThan(cap)
+      expect(run).toContain("not a clean result")
+    })
+
+    it("stops on a fix that didn't hold, churn, and a check it can't settle, but not on a judgment call", () => {
+      expect(run).toContain("**a finding came back**: stop")
+      expect(run).toContain("second pass in a row whose every finding to fix")
+      expect(run).toContain("**there was a check you couldn't settle**: stop")
+      expect(run).toContain(
+        "This doesn't stop the run: the others still get fixed.",
+      )
+    })
+
+    it("records the person's work before any edit, and checks the branch before each pass's", () => {
+      const started = run.indexOf('audit.ts" start`')
+      const checked = run.indexOf(
+        'Just before the first edit of each pass, `node "$DEV_FLOWS_BASE/src/commands/audit.ts" changes`',
+      )
+      expect(started).toBeGreaterThan(-1)
+      expect(checked).toBeGreaterThan(started)
+      expect(main).toContain("**The person's uncommitted edits stay.**")
+      expect(main).toContain("**Never commit, push, or write to a service.**")
+      expect(run).toContain("Leave out `commands.fix`")
+    })
+
+    it("never edits for a pull request that isn't this checkout's", () => {
+      expect(run).toContain(
+        "audit it only when it's `<pr>`, the open pull request of the branch checked out here",
+      )
+      expect(run).toContain("Otherwise **stop, having changed nothing**")
+      for (const text of [main, run]) {
+        expect(text).not.toMatch(/git (push|commit|switch|worktree add)\b/)
+      }
+    })
+
+    it("reads the scope again each pass, and tells the reviewer nothing of earlier ones", () => {
+      expect(run).toContain(
+        "**Read the scope again, from the second pass on.**",
+      )
+      expect(run).toContain("what earlier passes found, or what was fixed")
+    })
   })
 
   describe("evaluate", () => {

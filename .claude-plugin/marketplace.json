@@ -8,7 +8,7 @@
     {
       "name": "dev-flows",
       "source": "./plugins/dev-flows",
-      "description": "Dev workflow commands for any repository: configure the repo's integrations, evaluate a branch or PR for shippability, sync, ready, and land a branch, and start work on issues. Installs dev-flows-base with it."
+      "description": "Dev workflow commands for any repository: configure the repo's integrations, evaluate a branch or PR for shippability, audit work and fix what's wrong with it, sync, ready, and land a branch, and start work on issues. Installs dev-flows-base with it."
     },
     {
       "name": "dev-flows-base",
