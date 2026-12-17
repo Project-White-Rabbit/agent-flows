@@ -459,10 +459,10 @@ When that repository has no config, an invalid one, or no checkout on this machi
 - **A finding came back** after its fix: another try would be a guess.
 - **No progress**: no fix from a pass is left in the tree, or two passes in a row found problems only in lines audit's own fixes wrote.
 - **A check fails and the right fix isn't clear.** A fix of audit's that caused it is undone first. Checks that already failed before audit started don't count, and are reported.
-- **The pass cap**, when the config sets one. The last pass only audits, so no fix goes unaudited, and what it still finds is reported as not fixed. Like `ready.maxPasses`, there's no cap by default:
+- **The pass cap**: 6, or `audit.maxPasses`. The last pass only audits, so no fix goes unaudited, and what it still finds is reported as not fixed. Reaching it isn't a clean result:
 
 ```json
-"audit": { "maxPasses": 5 }
+"audit": { "maxPasses": 3 }
 ```
 
 A finding that needs your judgment doesn't end the loop: it's set aside, with any finding whose fix depends on it, and the rest are still fixed.

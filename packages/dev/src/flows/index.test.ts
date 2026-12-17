@@ -855,6 +855,7 @@ describe("dev flows", () => {
       expect(cap).toBeGreaterThan(clean)
       expect(fix).toBeGreaterThan(cap)
       expect(run).toContain("not a clean result")
+      expect(run).toContain("`<maxPasses>` (rounded down; `null` reads as 6)")
     })
 
     it("stops on a fix that didn't hold, churn, and a check it can't settle, but not on a judgment call", () => {

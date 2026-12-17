@@ -72,8 +72,7 @@ loop stops when:
   - a finding comes back after its fix
   - it stops making progress
   - a check fails and the right fix isn't clear
-  - it reaches audit.maxPasses, when the config sets one (no cap
-    otherwise)
+  - it reaches the pass cap: 6, or the config's audit.maxPasses
 A finding that needs your call doesn't stop it: audit sets it aside,
 fixes the rest, and asks at the end.
 

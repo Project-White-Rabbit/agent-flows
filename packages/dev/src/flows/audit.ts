@@ -147,8 +147,7 @@ loop stops when:
   - a finding comes back after its fix
   - it stops making progress
   - a check fails and the right fix isn't clear
-  - it reaches audit.maxPasses, when the config sets one (no cap
-    otherwise)
+  - it reaches the pass cap: 6, or the config's audit.maxPasses
 A finding that needs your call doesn't stop it: audit sets it aside,
 fixes the rest, and asks at the end.
 
@@ -176,7 +175,7 @@ to a green pull request, use {{cmd}}ready.
           body: `Nothing is edited in this step.
 
 1. **Branch:** \`git branch --show-current\` is \`<branch>\`. Empty (HEAD is detached): stop, and ask the person to check out a branch.
-2. **Config:** \`{{command:configure}} get repo.baseBranch\` prints \`{"values": {"repo.baseBranch": "<base>"}}\`. ${REQUIRE_CONFIG} Then \`{{command:configure}} get audit.maxPasses evaluate.instructions --optional\`: \`<maxPasses>\` (rounded down; \`null\`: no cap), and the files with the repo's review rubric, whose text is \`<rubric>\` (\`null\`: none; name a missing file in the report and go on).
+2. **Config:** \`{{command:configure}} get repo.baseBranch\` prints \`{"values": {"repo.baseBranch": "<base>"}}\`. ${REQUIRE_CONFIG} Then \`{{command:configure}} get audit.maxPasses evaluate.instructions --optional\`: \`<maxPasses>\` (rounded down; \`null\` reads as 6), and the files with the repo's review rubric, whose text is \`<rubric>\` (\`null\`: none; name a missing file in the report and go on).
 3. **Integrations:** \`{{command:configure}} integrations sourceControl stacking --optional\`. ${USE_INTEGRATIONS} Keep the source-control entry whose repository (from its \`values\`) is one of this checkout's remotes in \`git remote -v\`, and the first stacking entry; either may be missing.
 4. **Pull request:** with a source-control entry, its \`currentPr\` op: \`<pr>\` is the open pull request it finds, or none. Its title and body say what the work is meant to do.
 5. **What to audit,** from the arguments after the mode:
@@ -202,7 +201,7 @@ Say in one line what's being audited, in which mode, and that fixes will be left
           title: "Audit",
           refName: "audit",
           commandCalls: ["ready", "audit"],
-          body: `Start of a pass. In \`loop\` mode print \`Audit pass <n>\`, with \`of at most <maxPasses>\` when there's a cap.
+          body: `Start of a pass. In \`loop\` mode print \`Audit pass <n> of at most <maxPasses>\`.
 
 **Read the scope again, from the second pass on.** The fixes changed the code, and the person may have too, so never review from what an earlier pass read. \`{{command:audit}} changes\` (when it exits 2, another branch is checked out now: stop and edit nothing), then the \`plan\` of the {{step-ref:run/scope}} step again, with \`--files\` now listing the scope's files plus every file audit edited when the scope isn't the whole branch.
 
