@@ -158,7 +158,7 @@ Fix what's missing when it's straightforward; flag it when it needs judgment. On
 (<command>) > <logDir>/<package>-<step>.log 2>&1 && { grep -iE "(warning|error)" <logDir>/<package>-<step>.log | head -20; tail -10 <logDir>/<package>-<step>.log; } || tail -200 <logDir>/<package>-<step>.log
 ```
 
-On success that shows up to 20 warning and error lines from anywhere in the log, then its summary; on failure, the last 200 lines. Fix warnings as well as errors (CI often treats some as failures), and rerun the package's lint after the last fix until it reports nothing.
+In the log's name, `<package>` is the package's directory name (`root` for the repository root) and `<step>` the check's (`lint`, `typecheck`, `test`), so no two checks share a log. On success that shows up to 20 warning and error lines from anywhere in the log, then its summary; on failure, the last 200 lines. Fix warnings as well as errors (CI often treats some as failures), and rerun the package's lint after the last fix until it reports nothing.
 
 ### 1e. Rescan
 

@@ -127,7 +127,7 @@ Run each from the repo root, with its output kept out of context:
 (<command>) > <logDir>/<package>-<step>.log 2>&1 && { grep -iE "(warning|error)" <logDir>/<package>-<step>.log | head -20; tail -10 <logDir>/<package>-<step>.log; } || tail -200 <logDir>/<package>-<step>.log
 ```
 
-A failure that was there on the first pass, unchanged, isn't the fixes' doing: leave it for the report. For a new one:
+In the log's name, `<package>` is the package's directory name (`root` for the repository root) and `<step>` the check's (`lint`, `typecheck`, `test`), so no two checks share a log. A failure that was there on the first pass, unchanged, isn't the fixes' doing: leave it for the report. For a new one:
 
 - **A fix caused it, and what's wrong is plain:** correct the fix and run the check again. Once per failure.
 - **Anything else** (the correction didn't work, the cause isn't clear, it would take a judgment call): don't guess. When one of your fixes caused it, edit that fix back by hand, set its finding aside with the failure, and run the check again, so the tree isn't left worse than it was. This is a **check you couldn't settle**.

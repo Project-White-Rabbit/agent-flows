@@ -1,6 +1,7 @@
 import type { Flow } from "@agent-flows/core"
 import {
   CAPPED_CHECK,
+  CHECK_LOG_NAME,
   CONFIGURE_GET_AND_INTEGRATIONS,
   DEV_COMMANDS,
   devKit,
@@ -212,7 +213,7 @@ ${SAFE_CHECKS}
 ${CAPPED_CHECK}
 \`\`\`
 
-On success that shows up to 20 warning and error lines from anywhere in the log, then its summary; on failure, the last 200 lines. Fix warnings as well as errors (CI often treats some as failures), and rerun the package's lint after the last fix until it reports nothing.
+${CHECK_LOG_NAME} On success that shows up to 20 warning and error lines from anywhere in the log, then its summary; on failure, the last 200 lines. Fix warnings as well as errors (CI often treats some as failures), and rerun the package's lint after the last fix until it reports nothing.
 
 ### 1e. Rescan
 

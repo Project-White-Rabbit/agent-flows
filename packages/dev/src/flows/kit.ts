@@ -170,6 +170,10 @@ export const USE_INTEGRATIONS =
 export const STACK_PARENT =
   "With a stacking entry, its `parent` op. When that succeeds and names a branch other than `<base>`, check it hasn't already merged: the source-control entry's `branchPr` op for it (with no source-control entry, skip the check). Merged means it landed, so `<parent>` is the base that pull request merged into, and `<landed>` is the old parent: `{{cmd}}sync` moves the branch off it (until then, the branch still holds the landed parent's commits, so compare its own work against `<landed>`, not `<parent>`). Otherwise `<parent>` is the branch the op named. When there's no stacking entry, or its `parent` op fails (the branch isn't tracked): the pull request's base branch when there's a pull request, else `<base>`."
 
+/** What the names in a capped check's log file stand for. */
+export const CHECK_LOG_NAME =
+  "In the log's name, `<package>` is the package's directory name (`root` for the repository root) and `<step>` the check's (`lint`, `typecheck`, `test`), so no two checks share a log."
+
 /**
  * How a check's output stays out of context: everything to a log, and only
  * warnings, errors, and the summary back, or the tail when it fails.

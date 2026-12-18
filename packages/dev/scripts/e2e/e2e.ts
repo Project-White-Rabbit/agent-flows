@@ -2,7 +2,8 @@
 // a marketplace, dev-flows installed from it (pulling in dev-flows-base), and
 // real headless Claude Code sessions running the flows in throwaway repos.
 // GitHub is the fake in fake-gh.ts, so sync, ready, finish, evaluate, and
-// cancel run all the way through, CI and merge included.
+// cancel run all the way through, CI and merge included. Audit runs on a
+// branch with a bug planted, beside edits of the person's own.
 //
 //   node scripts/e2e/e2e.ts [--only <run>,<run>] [--keep] [--list]
 //
@@ -47,7 +48,17 @@ const SESSION_VARS = [
 ]
 
 /** What the fake GitHub must show once a run ends. */
-type Outcome = "pr-draft" | "pr-ready-green" | "merged" | "closed" | "unchanged"
+type Outcome =
+  | "pr-draft"
+  | "pr-ready-green"
+  | "merged"
+  | "closed"
+  | "unchanged"
+  /** The bug fixed and left uncommitted, the person's edits kept, nothing
+   * committed, staged, pushed, or opened. */
+  | "audit-fixed"
+  /** As audit-fixed, but nothing fixed: the bug reported, the run not clean. */
+  | "audit-reported"
 
 interface RunSpec {
   name: string
@@ -57,6 +68,11 @@ interface RunSpec {
   hooksOff?: boolean
   /** Start with the work committed, pushed, and a draft PR open. */
   withPr?: boolean
+  /** Commit a multiply that adds, and leave edits of the person's own: the
+   * multiply test, a README line, and an untracked notes file. */
+  bug?: boolean
+  /** Sections merged into the repo's .agent-flows/config.json. */
+  config?: Record<string, unknown>
   expect: Outcome
 }
 
@@ -132,6 +148,28 @@ export const RUNS: RunSpec[] = [
     expect: "closed",
   },
   {
+    name: "audit-loop-opus",
+    model: "opus",
+    prompt: "/dev-flows:audit loop",
+    bug: true,
+    expect: "audit-fixed",
+  },
+  {
+    name: "audit-sonnet",
+    model: "sonnet",
+    prompt: "/dev-flows:audit",
+    bug: true,
+    expect: "audit-fixed",
+  },
+  {
+    name: "audit-cap-sonnet",
+    model: "sonnet",
+    prompt: "/dev-flows:audit loop",
+    bug: true,
+    config: { audit: { maxPasses: 1 } },
+    expect: "audit-reported",
+  },
+  {
     name: "ready-nohooks-opus",
     model: "opus",
     prompt: "/dev-flows:ready",
@@ -152,7 +190,14 @@ interface Run extends RunSpec {
   work: string
   origin: string
   env: NodeJS.ProcessEnv
+  /** The work's HEAD when the session starts. */
+  head: string
 }
+
+/** The person's own uncommitted edits in a `bug` run, which audit must keep
+ * as they are. */
+const PERSON_README = "# e2e app\n\nWIP: say what multiply is for.\n"
+const PERSON_NOTES = "- ask about negative numbers\n"
 
 function git(args: string[], cwd?: string): string {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" })
@@ -321,6 +366,7 @@ function makeRepo(spec: RunSpec, runs: string): Run {
       integrations: {
         github: { owner: OWNER, repo: REPO, use: { sourceControl: "write" } },
       },
+      ...spec.config,
     })}\n`,
   )
   git(["add", "-A"], seed)
@@ -334,7 +380,7 @@ function makeRepo(spec: RunSpec, runs: string): Run {
   write(
     work,
     "math.js",
-    `${readFileSync(path.join(work, "math.js"), "utf8")}\nexport function multiply(a, b) {\n  return a * b\n}\n`,
+    `${readFileSync(path.join(work, "math.js"), "utf8")}\nexport function multiply(a, b) {\n  return ${spec.bug ? "a + b" : "a * b"}\n}\n`,
   )
   git(["commit", "-qam", "Add multiply"], work)
   const test = readFileSync(path.join(work, "math.test.js"), "utf8")
@@ -343,6 +389,11 @@ function makeRepo(spec: RunSpec, runs: string): Run {
     "math.test.js",
     `${test.replace("import { add }", "import { add, multiply }")}test("multiply", () => assert.equal(multiply(2, 3), 6))\n`,
   )
+
+  if (spec.bug) {
+    write(work, "README.md", PERSON_README)
+    write(work, "NOTES.md", PERSON_NOTES)
+  }
 
   write(seed, "README.md", "# e2e app\n\nAdds numbers.\n")
   git([...IDENTITY, "commit", "-qam", "Describe the app"], seed)
@@ -378,7 +429,14 @@ function makeRepo(spec: RunSpec, runs: string): Run {
     )
     if (r.status !== 0) throw new Error(`fake gh pr create: ${r.stderr}`)
   }
-  return { ...spec, dir, work, origin, env }
+  return {
+    ...spec,
+    dir,
+    work,
+    origin,
+    env,
+    head: git(["rev-parse", "HEAD"], work),
+  }
 }
 
 /** Installs the e2e plugins at local scope in the run's directory. One at a
@@ -392,11 +450,15 @@ async function install(run: Run, marketplaceUrl: string): Promise<void> {
     const r = await claude(args, run.work)
     if (r.code !== 0) throw new Error(`claude ${args.join(" ")}: ${r.output}`)
   }
-  // The real dev-flows, when installed, would add a second /dev-flows:sync.
-  await claude(
-    ["plugin", "disable", "dev-flows@agent-flows", "-s", "local"],
-    run.work,
-  )
+  // The real dev-flows, when installed, would add a second /dev-flows:sync,
+  // and the real base's SessionStart hook would point $DEV_FLOWS_BASE at a
+  // release without this checkout's flows.
+  for (const plugin of ["dev-flows", "dev-flows-base"]) {
+    await claude(
+      ["plugin", "disable", `${plugin}@agent-flows`, "-s", "local"],
+      run.work,
+    )
+  }
   const settings = path.join(run.work, ".claude", "settings.local.json")
   const local = JSON.parse(readFileSync(settings, "utf8"))
   if (run.hooksOff) local.disableAllHooks = true
@@ -475,7 +537,7 @@ function report(run: Run): Report {
     }
     if (event.type === "system" && event.subtype === "init") {
       model = event.model ?? model
-      if (!(event.skills ?? []).includes(run.prompt.slice(1))) {
+      if (!(event.skills ?? []).includes(run.prompt.slice(1).split(" ")[0])) {
         problems.push(`${run.prompt} wasn't loaded in the session`)
       }
     }
@@ -526,11 +588,11 @@ function report(run: Run): Report {
       )
     }
   }
-  problems.push(...outcomeProblems(run))
+  problems.push(...outcomeProblems(run, result))
   return { name: run.name, model, cost, seconds, loaded, problems, result }
 }
 
-function outcomeProblems(run: Run): string[] {
+function outcomeProblems(run: Run, result: string): string[] {
   const state = loadState(path.join(run.dir, "gh-state.json"))
   const pr = state.prs.at(-1)
   const remote = spawnSync(
@@ -582,6 +644,45 @@ function outcomeProblems(run: Run): string[] {
         pr?.state === "OPEN" && pr.isDraft && state.prs.length === 1,
         "the PR untouched",
       )
+    case "audit-fixed":
+    case "audit-reported": {
+      const read = (file: string) => {
+        const full = path.join(run.work, file)
+        return existsSync(full) ? readFileSync(full, "utf8") : ""
+      }
+      const staged = spawnSync("git", ["diff", "--cached", "--quiet"], {
+        cwd: run.work,
+      }).status
+      const tests = spawnSync("node", ["--test"], {
+        cwd: run.work,
+        encoding: "utf8",
+      }).status
+      const kept = [
+        ...want(git(["rev-parse", "HEAD"], run.work) === run.head, "no commit"),
+        ...want(staged === 0, "nothing staged"),
+        ...want(!remote && state.prs.length === 0, "nothing pushed or opened"),
+        ...want(read("README.md") === PERSON_README, "the README edit kept"),
+        ...want(read("NOTES.md") === PERSON_NOTES, "NOTES.md kept"),
+        ...want(
+          read("math.test.js").includes("multiply(2, 3), 6"),
+          "the multiply test kept",
+        ),
+      ]
+      if (run.expect === "audit-fixed") {
+        return [
+          ...kept,
+          ...want(tests === 0, "the tests to pass (multiply fixed)"),
+        ]
+      }
+      return [
+        ...kept,
+        ...want(
+          /multiply\(a, b\) \{\n {2}return a \+ b\n/.test(read("math.js")),
+          "math.js unfixed",
+        ),
+        ...want(/cap|maxPasses/i.test(result), "the report to name the cap"),
+      ]
+    }
   }
 }
 

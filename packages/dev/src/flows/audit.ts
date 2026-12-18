@@ -1,6 +1,7 @@
 import type { Flow } from "@agent-flows/core"
 import {
   CAPPED_CHECK,
+  CHECK_LOG_NAME,
   CONFIGURE_GET_AND_INTEGRATIONS,
   DEV_COMMANDS,
   devKit,
@@ -301,7 +302,7 @@ Run each from the repo root, with its output kept out of context:
 ${CAPPED_CHECK}
 \`\`\`
 
-A failure that was there on the first pass, unchanged, isn't the fixes' doing: leave it for the report. For a new one:
+${CHECK_LOG_NAME} A failure that was there on the first pass, unchanged, isn't the fixes' doing: leave it for the report. For a new one:
 
 - **A fix caused it, and what's wrong is plain:** correct the fix and run the check again. Once per failure.
 - **Anything else** (the correction didn't work, the cause isn't clear, it would take a judgment call): don't guess. When one of your fixes caused it, edit that fix back by hand, set its finding aside with the failure, and run the check again, so the tree isn't left worse than it was. This is a **check you couldn't settle**.
