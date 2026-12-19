@@ -116,10 +116,10 @@ describe("checkHooks", () => {
         "hooks.before",
       ).issues,
     ).toEqual([
-      "hooks.before[a].flows must list flows of cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
-      "hooks.before[b].flows must list flows of cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
+      "hooks.before[a].flows must list flows of audit, cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
+      "hooks.before[b].flows must list flows of audit, cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
       "hooks.before[c].modes must list modes of finish: default, cleanup",
-      "hooks.before[d].flows must list flows of cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
+      "hooks.before[d].flows must list flows of audit, cancel, create-tickets, evaluate, finish, preview, prototype, ready, server, start-ticket-queue, start-work, sync",
     ])
     expect(check([{ name: "a", run: "x", flows: ["ready"] }]).issues).toEqual([
       "ready.before[a].flows is only for a general point: this one runs only in ready",

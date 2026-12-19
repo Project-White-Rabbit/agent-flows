@@ -555,6 +555,22 @@ function trunkOf(config: Record<string, unknown> | undefined): unknown {
     : undefined
 }
 
+/** The repo-relative paths in `file`, one per line. */
+function readFileList(file: string): string[] {
+  let text: string
+  try {
+    text = fs.readFileSync(file, "utf8")
+  } catch (error) {
+    throw new UsageError(
+      `can't read ${file}: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
 function plan(args: string[]): void {
   const { values: skip, rest: afterSkip } = takeRepeated(args, "skip")
   const { values: ignoreChecks, rest } = takeRepeated(afterSkip, "ignore-check")
@@ -583,6 +599,8 @@ function plan(args: string[]): void {
   const changed = [
     ...new Set([...committed, ...uncommitted, ...untracked]),
   ].sort()
+  const listed = flags.get("files")
+  const scoped = listed === undefined ? changed : readFileList(listed)
   const logDir = path.join(stateDir("ready"), "logs")
   fs.mkdirSync(logDir, { recursive: true })
   printJson({
@@ -596,12 +614,12 @@ function plan(args: string[]): void {
     committed: committed.length,
     uncommitted: uncommitted.length,
     untracked: untracked.length,
-    packages: touchedPackages(root, changed),
-    instructions: instructionFiles(root, changed),
+    packages: touchedPackages(root, scoped),
+    instructions: instructionFiles(root, scoped),
     commands: readyCommands(
       config,
       mergeBase,
-      changed.filter((file) => fs.existsSync(path.join(root, file))),
+      scoped.filter((file) => fs.existsSync(path.join(root, file))),
     ),
     ...readySkips(config, { skip, ignoreChecks }),
     ci: {
@@ -1191,7 +1209,7 @@ async function ciWait(args: string[]): Promise<void> {
 
 const USAGE = `Usage: ready.ts <subcommand> [flags]
 
-  plan --base <branch> [--skip <step>[,<step>]]... [--ignore-check <pattern>]...
+  plan --base <branch> [--files <file>] [--skip <step>[,<step>]]... [--ignore-check <pattern>]...
       What the branch touches against <branch> (fetched from origin first;
       for repo.baseBranch a failed fetch stops it, and it's read as
       origin/<branch>; for a stacked parent, whichever of origin's and the
@@ -1206,6 +1224,9 @@ const USAGE = `Usage: ready.ts <subcommand> [flags]
       steps to skip (${READY_STEPS.join(", ")}, local for the first four, or
       all), the CI checks to ignore (the config's, plus these flags'), and
       ci: the pass timeout in minutes, the pass cap, and the required checks.
+      With --files, the packages, instructions, and ready commands are for the
+      repo-relative paths in <file> (one per line) instead of the changed files,
+      for a flow whose scope isn't the branch's whole diff.
 
   instructions --files <file>
       The agent instruction and matching rule files for the repo-relative
@@ -1259,11 +1280,7 @@ A pass's state, and the last run's mark, are kept per branch in the repo's git c
 /** The instruction and rule files for a list of changed files, for a flow with its own diff. */
 function instructions(args: string[]): void {
   const flags = parseFlags(args)
-  const listed = fs
-    .readFileSync(requiredFlag(flags, "files"), "utf8")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
+  const listed = readFileList(requiredFlag(flags, "files"))
   printJson({ instructions: instructionFiles(repoRoot(), listed) })
 }
 

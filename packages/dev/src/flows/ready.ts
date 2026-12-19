@@ -1,20 +1,20 @@
 import type { Flow } from "@agent-flows/core"
 import {
+  CAPPED_CHECK,
+  CHECK_LOG_NAME,
   CONFIGURE_GET_AND_INTEGRATIONS,
   DEV_COMMANDS,
   devKit,
   HOOK_RESULTS,
   HOOKS_COMMAND,
   hooksInvariant,
+  RELEVANT_TESTS,
   REQUIRE_CONFIG,
+  SAFE_CHECKS,
   STACK_PARENT,
   UNKNOWN_FLAGS,
   USE_INTEGRATIONS,
 } from "./kit.ts"
-
-// How a check's output stays out of context: everything to a log, and only
-// warnings, errors, and the summary back, or the tail when it fails.
-const CAPPED = `(<command>) > <logDir>/<package>-<step>.log 2>&1 && { grep -iE "(warning|error)" <logDir>/<package>-<step>.log | head -20; tail -10 <logDir>/<package>-<step>.log; } || tail -200 <logDir>/<package>-<step>.log`
 
 // The bar every automatic fix clears, said once and pointed to from each step.
 const CONFIDENCE =
@@ -201,19 +201,19 @@ Fix what's missing when it's straightforward; flag it when it needs judgment. On
 
 **Which commands:** the config's \`commands\` when \`commands.configured\` is true: \`fix\` then \`checks\`, from the repo root, as given, then \`tests\` when it's there, with \`{tests}\` replaced by the relevant test files below (each shell-quoted, space-separated; with none, skip it and say so). Name the commands in \`dropped\` in the report as not needed for this branch. Otherwise, per touched package, what its agent instructions say to run before committing, else its own scripts from \`packages\`: fix scripts first (\`lint:fix\`, \`format\`, \`fix\`), then checks in this order: lint and type checks (\`lint\`, \`check\`, \`validate\`, \`typecheck\`, \`tsc\`), the **relevant tests**, then \`build\` when the package builds something the checks read. For a package with no scripts (\`manifest\` not \`package.json\`), use its toolchain's usual lint and test commands as its instructions name them. A root package (\`dir\` \`.\`) runs only when its own files changed, unless the instructions say its scripts cover the others.
 
-**Relevant tests, not the suite:** the test files that changed, the tests next to each changed file, and the tests that import one directly, through the test runner's own selection when it has one (\`--changed <mergeBase>\`, \`related\`). After a failure, rerun only the failing files until they pass. Run a package's whole suite only when the user asks, or to reproduce a CI-only failure that can't be isolated: CI runs the full suite after publishing.
+**Relevant tests, not the suite:** ${RELEVANT_TESTS}. After a failure, rerun only the failing files until they pass. Run a package's whole suite only when the user asks, or to reproduce a CI-only failure that can't be isolated: CI runs the full suite after publishing.
 
 **Order and concurrency:** run every fix command (and generators, and the edits from 1b and 1c) before any check starts, since a check must not read files still being rewritten. Then run independent packages' checks at most two at a time, each package's in order, building a shared package before the ones that use it. Keep going with other packages after a failure, but skip the ones that depend on a package that failed.
 
-**Never** run a script that deploys, publishes, migrates, or writes to a database or shared service, even as part of a build: read a \`build\` or \`validate\` script before running it, and use a side-effect-free variant (or skip it and say so) when it has one of those steps.
+${SAFE_CHECKS}
 
 **Keep the output out of context.** Run every check (not fix commands, whose short output says what they changed) as:
 
 \`\`\`bash
-${CAPPED}
+${CAPPED_CHECK}
 \`\`\`
 
-On success that shows up to 20 warning and error lines from anywhere in the log, then its summary; on failure, the last 200 lines. Fix warnings as well as errors (CI often treats some as failures), and rerun the package's lint after the last fix until it reports nothing.
+${CHECK_LOG_NAME} On success that shows up to 20 warning and error lines from anywhere in the log, then its summary; on failure, the last 200 lines. Fix warnings as well as errors (CI often treats some as failures), and rerun the package's lint after the last fix until it reports nothing.
 
 ### 1e. Rescan
 

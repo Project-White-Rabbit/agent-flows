@@ -3,6 +3,7 @@
   "contract": 1,
   "hosts": {
     "claude": [
+      "audit",
       "cancel",
       "configure",
       "create-tickets",
@@ -17,6 +18,7 @@
       "sync"
     ],
     "cursor": [
+      "audit",
       "cancel",
       "configure",
       "create-tickets",
@@ -31,6 +33,7 @@
       "sync"
     ],
     "codex": [
+      "audit",
       "cancel",
       "configure",
       "create-tickets",
@@ -45,6 +48,7 @@
       "sync"
     ],
     "amp": [
+      "audit",
       "cancel",
       "configure",
       "create-tickets",

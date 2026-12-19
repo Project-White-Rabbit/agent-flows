@@ -459,6 +459,19 @@ describe("ready section's CI settle rules", () => {
   })
 })
 
+describe("audit section", () => {
+  it("takes a pass cap above zero", () => {
+    const config = { version: 1, repo: { baseBranch: "main" } }
+    expect(checkConfig({ ...config, audit: { maxPasses: 4 } })).toEqual({
+      issues: [],
+      warnings: [],
+    })
+    expect(checkConfig({ ...config, audit: { maxPasses: 0 } }).issues).toEqual([
+      "audit.maxPasses must be a number greater than 0",
+    ])
+  })
+})
+
 describe("evaluate section", () => {
   const base = { version: 3, repo: { baseBranch: "main" } }
 

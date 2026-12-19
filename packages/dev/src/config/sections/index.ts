@@ -4,6 +4,7 @@
 
 import { INTEGRATIONS } from "../../integrations/index.ts"
 import type { SectionSpec } from "../types.ts"
+import { audit } from "./audit.ts"
 import { cancel } from "./cancel.ts"
 import { evaluate } from "./evaluate.ts"
 import { finish } from "./finish.ts"
@@ -21,6 +22,7 @@ export const SECTIONS: SectionSpec[] = [
   sync,
   tickets,
   ready,
+  audit,
   evaluate,
   finish,
   cancel,
