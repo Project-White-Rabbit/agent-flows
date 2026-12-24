@@ -378,6 +378,23 @@ export const tickets: SectionSpec = {
       example: false,
     },
     {
+      key: "queueTeammatePrs",
+      type: "boolean",
+      description:
+        "start-ticket-queue also lists an issue assigned to you whose pull requests were all opened and worked on by other people (none with a commit of yours, and no workspace of yours on one), and offers to work off a teammate's open one (default true); false leaves every issue with a pull request out, as for a team that never picks up a teammate's pull request from the queue",
+      example: false,
+    },
+    {
+      key: "teammatePrBranch",
+      description:
+        "Where work off a teammate's pull request goes, in start-ticket-queue and start-work's `--pr`: `stack` (the default) on a new branch of your own made from theirs, with its own pull request onto their branch, so theirs only changes when they take your work; `push` on their branch itself, so what you push lands in their pull request. Either can be picked for one issue when it starts",
+      example: "push",
+      pattern: {
+        regex: /^(stack|push)$/,
+        hint: "`stack` or `push`",
+      },
+    },
+    {
       key: "queueOrder",
       type: "string[]",
       description:

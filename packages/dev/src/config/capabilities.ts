@@ -43,6 +43,10 @@ export const CAPABILITIES: CapabilitySpec[] = [
       prDiff: "Pull request <N>'s full unified diff",
       prFiles: "Pull request <N>'s changed file paths, one per line",
       prCommits: "Pull request <N>'s commit subjects, one per line",
+      prAuthors:
+        'Who opened and worked on pull request <N>, as JSON: `{"number", "url", "title", "state", "draft", "review", "updatedAt", "head", "fork", "author", "commits": [{"login", "email", "name"}]}`. `state` is `open`, `closed`, or `merged`; `review` is `approved`, `changes-requested`, or `pending` (null when the host has no review decision); `updatedAt` its last change, ISO 8601; `head` its head branch; `fork` true when that branch is in another repository (a fork); `author` the login that opened it; `commits` each commit\'s author, all pages, by login (null when the host can\'t tie the commit to an account), email, and name',
+      currentUser:
+        'The person signed in to the host, as JSON: `{"login", "emails": [...]}`, `login` the name `prAuthors` gives authors by, and `emails` every address their commits can carry that the host will say (their public and primary ones, and the address the host gives commits made on its site), none left out for want of a token scope',
       prCreate:
         "Open a draft pull request from the checked-out branch into <base>, titled <title>, with the body in the file <body-file>; prints its URL",
       prEdit:
@@ -176,7 +180,7 @@ export const CAPABILITIES: CapabilitySpec[] = [
       renameWorkspace:
         "Rename the workspace <id> to <name>. With <section>, file it in that sidebar section, making the section when there's none yet; with <section> `none`, take it out of every section; with no <section>, leave its section as it is. Its git branch is renamed separately",
       createWorkspace:
-        "Open a new workspace of this repository, or of <repository> when one is given (another repository the integration manages, by name), named <name>, on the branch <branch> (made from <base> when it doesn't exist, or from <repository>'s default branch when no <base> is given): exactly <branch> when <exact> is `yes`, else under the prefix the integration or the repo puts on new branches. File it in the sidebar section <section> when one is given, making the section when there's none yet. Start a coding agent in it on the prompt in the file <prompt-file>, or, when the integration can't start one, print the command that does. Prints the workspace's id, the branch it's on, and a link or path to open it",
+        "Open a new workspace of this repository, or of <repository> when one is given (another repository the integration manages, by name), named <name>, on the branch <branch> (made from <base> when it doesn't exist, or from <repository>'s default branch when no <base> is given): exactly <branch> when <exact> is `yes`, else under the prefix the integration or the repo puts on new branches. With <pr>, <branch> is pull request <pr>'s head branch, which is already on the remote: check that branch out as it is there (exactly <branch>, no prefix, nothing made from <base>), and link the workspace to that pull request when the integration links them. File it in the sidebar section <section> when one is given, making the section when there's none yet. Start a coding agent in it on the prompt in the file <prompt-file>, or, when the integration can't start one, print the command that does. Prints the workspace's id, the branch it's on, and a link or path to open it",
     },
   },
   {

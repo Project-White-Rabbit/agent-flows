@@ -202,9 +202,16 @@ export type Rules = {
   queueLinked?: boolean
   /** The sort keys start-ticket-queue orders the queue by, in turn. */
   queueOrder?: QueueOrderKey[]
+  /** start-ticket-queue lists issues whose pull requests are all teammates' (default true). */
+  queueTeammatePrs?: boolean
+  /** Work off a teammate's pull request: `stack` (the default) or `push`. */
+  teammatePrBranch?: TeammatePrBranch
   /** Each tracker project's repository, as `<project>=<repository>`. */
   repositories?: string[]
 }
+
+export const TEAMMATE_PR_BRANCHES = ["stack", "push"] as const
+export type TeammatePrBranch = (typeof TEAMMATE_PR_BRANCHES)[number]
 
 export const LINKED_WORK_RULES = ["drop", "file"] as const
 export type LinkedWorkRule = (typeof LINKED_WORK_RULES)[number]
@@ -1260,6 +1267,12 @@ export function readRules(root: string): Rules {
       : {}),
     ...(typeof s.queueLinked === "boolean"
       ? { queueLinked: s.queueLinked }
+      : {}),
+    ...(typeof s.queueTeammatePrs === "boolean"
+      ? { queueTeammatePrs: s.queueTeammatePrs }
+      : {}),
+    ...(TEAMMATE_PR_BRANCHES.includes(s.teammatePrBranch as never)
+      ? { teammatePrBranch: s.teammatePrBranch as TeammatePrBranch }
       : {}),
     ...(Array.isArray(s.queueOrder) &&
     s.queueOrder.every((k) => typeof k === "string") &&
