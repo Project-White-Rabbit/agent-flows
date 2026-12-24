@@ -325,7 +325,7 @@ export const tickets: SectionSpec = {
       key: "ranks",
       type: "string[]",
       description:
-        "The team's names for the tracker's priorities, one each for `urgent`, `high`, `medium`, `low`, and `none`, in that order (default `Urgent`, `High`, `Medium`, `Low`, `No priority`): start-work's `--section-by-rank` names sections after them, start-ticket-queue shows them and takes them in `--priority`, and create-tickets takes them as an item's priority and shows them beside it",
+        "The team's names for the tracker's priorities, one each for `urgent`, `high`, `medium`, `low`, and `none`, in that order (default `Urgent`, `High`, `Medium`, `Low`, `No priority`): start-work files each new workspace in the sidebar section named after its issue's (unless given `--section` or `--no-section`), start-ticket-queue shows them and takes them in `--priority`, and create-tickets takes them as an item's priority and shows them beside it",
       example: ["Urgent", "P0", "P1", "P2", "Audit"],
       check: (value: FieldValue) => ranksProblem(value as string[]),
     },
