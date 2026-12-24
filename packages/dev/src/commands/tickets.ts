@@ -158,6 +158,11 @@ export type PlanItem = {
   matchedParent?: boolean
   blockedBy?: string[]
   priority?: string
+  /**
+   * Where a new item's priority came from when the notes don't rank it: the
+   * id of the issue this branch is on, `minor`, or `judged`.
+   */
+  priorityFrom?: string
   cycle?: string
   /** `null` clears a matched issue's due date. */
   dueDate?: string | null
@@ -320,14 +325,22 @@ export function parentsFirst<T extends PlanItem>(
   return { ordered, looped: [...looped].sort() }
 }
 
-/** The plan with each item's priority on the tracker's scale, where a rank name gave it. */
-function onTrackerScale(plan: Plan, ranks?: string[]): Plan {
+/**
+ * The plan with each item's priority on the tracker's scale, where a rank name
+ * gave it, and without one that was only judged (`priorityFrom`) on an issue
+ * that already exists: a guess never re-ranks what a person may have ranked.
+ */
+function withPriorities(plan: Plan, ranks?: string[]): Plan {
   if (!Array.isArray(plan.items)) {
     return plan
   }
   return {
     ...plan,
     items: plan.items.map((item) => {
+      if (item.priorityFrom && !isNew(item)) {
+        const { priority: _, priorityFrom: __, ...rest } = item
+        return rest
+      }
       const priority =
         typeof item.priority === "string"
           ? priorityNamed(item.priority, ranks)
@@ -704,7 +717,8 @@ function applyRules(
         const forcing = kids.filter((k) => urgency(k.priority) === top)
         if (
           item.priority !== undefined &&
-          !item.defaults?.includes("priority")
+          !item.defaults?.includes("priority") &&
+          !item.priorityFrom
         ) {
           forced.unshift(
             `${isNew(item) ? item.key : item.match}: the plan sets ${item.priority}, but open sub-issues ${forcing.map((k) => `${k.id} (${k.priority})`).join(", ")} force it to ${PRIORITIES[top]}: lower those (add each to the plan with "match" and "priority"), or keep ${PRIORITIES[top]} on purpose`,
@@ -878,7 +892,7 @@ export function checkPlan(
   today: string,
   rules: Rules = {},
 ): Checked {
-  plan = onTrackerScale(plan, rules.ranks)
+  plan = withPriorities(plan, rules.ranks)
   const shape = shapeProblems(plan, rules.ranks)
   if (shape.length > 0) {
     return { problems: shape, checks: [], rows: [] }
@@ -944,6 +958,11 @@ function fieldCell(
   }
   if (text && item.fromParent?.includes(field)) {
     return `${text} (parent)`
+  }
+  if (text && field === "priority" && item.priorityFrom) {
+    return ["minor", "judged"].includes(item.priorityFrom)
+      ? `${text} (${item.priorityFrom})`
+      : `${text} (from ${item.priorityFrom})`
   }
   return item.defaults?.includes(field) && text ? `${text} (default)` : text
 }

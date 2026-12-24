@@ -668,6 +668,16 @@ describe("dev flows", () => {
     )
   })
 
+  it("ranks unranked new work: minor, then the current issue's, then the default", () => {
+    const main =
+      files.find((f) => f.path === "flows/claude/create-tickets/flow.md")
+        ?.content ?? ""
+    expect(main).toContain("**The current issue,** in default mode only")
+    expect(main).toMatch(
+      /\*\*Unranked work:\*\*[\s\S]*"priorityFrom": "minor"[\s\S]*"priorityFrom": "<ID>"[\s\S]*listed in `defaults`/,
+    )
+  })
+
   it("chains start-ticket-queue to start-work, and start-work to create-tickets", () => {
     const skill = (id: string) =>
       files.find((f) => f.path === flowPath(id))?.content ?? ""

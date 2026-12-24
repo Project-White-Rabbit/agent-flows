@@ -16,7 +16,7 @@ It writes nothing. `PROBLEM` lines (exit 1) block filing: a name the tracker doe
 
 Show the table and its `SUMMARY` line exactly as printed, then:
 
-- The fields marked `(default)` came from a default rather than the notes, so they get checked.
+- The fields marked `(default)` came from a default rather than the notes, so they get checked. So do priorities marked `(from <ID>)`, taken from the issue this branch is on, `(minor)`, and `(judged)`, with your reason for a judged one.
 - Each item dropped because a closed issue already did the work, and each issue already tracked in an entry at `link`, by id and title.
 - How you read any weekday deadline (for example: "Mon EOD" read as today, Monday, with its date).
 - Each `CHECK` line as a row of a short table: the issue, what's wrong, and the fix you propose: a new date or `null` for an overdue date (the issue's own, or an open sub-issue's), a lower priority for each sub-issue that forces its parent above the rank the notes gave it (or keeping the higher rank on purpose), a project for a matched issue with none, and, with `tickets.subIssues` `ask`, whether an item goes under the larger issue matching found or on its own (asked as that: file it as a sub-issue of <ID>, or as its own issue?). Folding in a yes drops `matchedParent`; a no drops `parent` and `matchedParent`. They don't block filing, but each needs an answer first. Urgent issues the notes don't mention aren't a problem: plenty of work comes up outside planning, so don't list or ask about them.
