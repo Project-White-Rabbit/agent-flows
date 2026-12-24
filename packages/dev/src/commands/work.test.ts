@@ -2118,6 +2118,7 @@ describe("a teammate's pull request", () => {
       dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-pr-"))
       execFileSync("git", ["-C", dir, "init", "-q", "-b", "main"])
       execFileSync("git", ["-C", dir, "config", "user.email", "sam@acme.dev"])
+      execFileSync("git", ["-C", dir, "config", "user.name", "Sam"])
       fs.mkdirSync(path.join(dir, ".agent-flows"))
       fs.writeFileSync(
         path.join(dir, ".agent-flows", "config.json"),
@@ -2177,6 +2178,94 @@ describe("a teammate's pull request", () => {
         JSON.stringify(issues(false)),
       )
       expect(cli(["list", "--input", "issues.json"])).toBe("COUNT 0\nTOTAL 0\n")
+    })
+
+    it("counts their branch as the person's when a local copy has unpushed commits", () => {
+      const cli = setUp()
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" })
+      const head = pull().head ?? ""
+      // Their branch, fetched from origin: nothing of the person's on it.
+      const origin = `${dir}-origin.git`
+      execFileSync("git", ["init", "-q", "--bare", origin])
+      git("commit", "-q", "--allow-empty", "-m", "init")
+      git("remote", "add", "origin", origin)
+      git("branch", head)
+      git("push", "-q", "origin", "main", head)
+      fs.writeFileSync(
+        path.join(dir, "issues.json"),
+        JSON.stringify(issues(false)),
+      )
+      expect(cli(["list", "--input", "issues.json"])).toContain("\nPR ENG-12")
+      // A commit on it that no remote has, with nothing checked out on it.
+      git("checkout", "-q", head)
+      git("commit", "-q", "--allow-empty", "-m", "mine")
+      git("checkout", "-q", "main")
+      expect(cli(["list", "--input", "issues.json"])).toBe("COUNT 0\nTOTAL 0\n")
+      // start-work offers it no more than the queue does.
+      fs.writeFileSync(
+        path.join(dir, "start.json"),
+        JSON.stringify({
+          tickets: [ticket({ pullRequests: ["u"], pulls: [pull()] })],
+          me: { login: "sam" },
+        }),
+      )
+      expect(
+        cli(["plan", "--input", "start.json", "--no-section"]),
+      ).not.toContain("\nPR ")
+      fs.rmSync(origin, { recursive: true, force: true })
+    })
+
+    it("counts a git worktree of another repository with a checkout here", () => {
+      const cli = setUp()
+      const other = `${dir}-web`
+      execFileSync("git", ["init", "-q", "-b", "main", other])
+      execFileSync("git", [
+        "-C",
+        other,
+        "-c",
+        "user.name=Sam",
+        "-c",
+        "user.email=sam@acme.dev",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "init",
+      ])
+      const input = (worktree: boolean) => {
+        if (worktree) {
+          execFileSync("git", [
+            "-C",
+            other,
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            pull().head ?? "",
+            `${other}-wt`,
+          ])
+        }
+        fs.writeFileSync(
+          path.join(dir, "issues.json"),
+          JSON.stringify({
+            ...issues(false),
+            repositories: [
+              { name: "here", path: dir, current: true },
+              { name: "web", path: other, current: false },
+            ],
+          }),
+        )
+        return cli(["list", "--input", "issues.json"])
+      }
+      try {
+        expect(input(false)).toContain("\nPR ENG-12")
+        expect(input(true)).toBe("COUNT 0\nTOTAL 0\n")
+      } finally {
+        for (const at of [other, `${other}-wt`]) {
+          fs.rmSync(at, { recursive: true, force: true })
+        }
+      }
     })
 
     it("plans work off the pull request, by the config's tickets.teammatePrBranch", () => {

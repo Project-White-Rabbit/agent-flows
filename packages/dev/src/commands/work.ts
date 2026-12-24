@@ -1089,6 +1089,63 @@ function listWorktrees(cwd?: string): Workspace[] {
   return result.status === 0 ? gitWorktrees(result.stdout) : []
 }
 
+/**
+ * The git worktrees of every other repository with a checkout here, so work
+ * started in a plain worktree there counts as started too.
+ */
+function otherWorktrees(repositories: Repository[]): Workspace[] {
+  return repositories
+    .filter((r) => !r.current && r.path && fs.existsSync(r.path))
+    .flatMap((r) =>
+      listWorktrees(r.path ?? undefined).map((w) => ({
+        ...w,
+        repository: r.name,
+      })),
+    )
+}
+
+/**
+ * Each of `branches` that a checkout in `roots` has as a local branch with
+ * commits no remote has: work of the person's own, not pushed yet, though
+ * nothing has the branch checked out. As workspaces on those branches, so
+ * a teammate's pull request on one counts as the person's work in flight.
+ */
+export function unpushedBranches(
+  branches: string[],
+  roots: (string | undefined)[],
+): Workspace[] {
+  const found = new Map<string, Workspace>()
+  for (const root of roots) {
+    for (const branch of new Set(branches)) {
+      if (found.has(branch)) {
+        continue
+      }
+      const ahead = run(
+        "git",
+        ["rev-list", "--count", `refs/heads/${branch}`, "--not", "--remotes"],
+        root,
+      )
+      if (ahead.status === 0 && Number(ahead.stdout.trim()) > 0) {
+        found.set(branch, {
+          integration: "git",
+          name: `local branch ${branch}, not pushed`,
+          branch,
+        })
+      }
+    }
+  }
+  return [...found.values()]
+}
+
+/** The head branches of every pull request read for `items`. */
+function pullHeads(items: { pulls?: Pull[] }[]): string[] {
+  return items.flatMap((i) =>
+    (i.pulls ?? []).flatMap((p) =>
+      typeof p?.head === "string" && p.head ? [p.head] : [],
+    ),
+  )
+}
+
 /** The title carries the team's blocker mark (`tickets.blockerMark`). */
 export function isBlocker(issue: Assigned, mark?: string): boolean {
   return Boolean(mark && issue.title.includes(mark))
@@ -1587,6 +1644,12 @@ function plan(args: Args): void {
     return
   }
   const me = whoAmI(input.me)
+  // A teammate's pull request is only offered when no checkout here has its
+  // branch with commits of the person's own, unpushed.
+  const unpushed = unpushedBranches(pullHeads(input.tickets ?? []), [
+    undefined,
+    ...(elsewhere && target.path ? [target.path] : []),
+  ])
   const lines = (input.tickets ?? []).flatMap((ticket) => {
     const start = planStart(ticket, workspaces, options)
     if (start.action !== "start") {
@@ -1604,7 +1667,7 @@ function plan(args: Args): void {
       : (teammatePulls(
           { ...ticket, title: ticket.title ?? "", url: ticket.url ?? "" },
           me,
-          workspaces,
+          [...workspaces, ...unpushed],
         ) ?? [])
     return [
       describeStart(start, prompt),
@@ -2090,9 +2153,21 @@ function list(args: Args): void {
   }>(requiredFlag(args, "input"))
   const ranks = ranksOf(args)
   const rules = readRules(repoRoot())
-  const workspaces = [...(input.workspaces ?? []), ...listWorktrees()]
+  const repositories = namedRepositories(input.repositories)
   const teammatePrs =
     rules.queueTeammatePrs !== false && !args.has("no-teammate-prs")
+  const others = repositories.filter((r) => !r.current && r.path)
+  const workspaces = [
+    ...(input.workspaces ?? []),
+    ...listWorktrees(),
+    ...otherWorktrees(repositories),
+    ...(teammatePrs
+      ? unpushedBranches(pullHeads(input.issues ?? []), [
+          undefined,
+          ...others.map((r) => r.path ?? undefined),
+        ])
+      : []),
+  ]
   const me = teammatePrs ? whoAmI(input.me) : undefined
   const all = queue(input.issues ?? [], workspaces, rules.blockerMark, {
     linked: rules.queueLinked !== false && !args.has("no-linked"),
@@ -2107,7 +2182,6 @@ function list(args: Args): void {
   if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) {
     throw new UsageError("--limit takes a whole number above 0")
   }
-  const repositories = namedRepositories(input.repositories)
   const mapping = projectRepositories(rules.repositories ?? [])
   const shown = all
     .filter((i) => !priorities || priorities.includes(i.priority ?? "none"))
@@ -2356,9 +2430,14 @@ const USAGE = `Usage: work.ts <command>
                   "pullRequests" entry, and none was opened by or has a
                   commit from the top-level "me" ({"login", "emails"}, the
                   source-control currentUser op's, plus git config
-                  user.email) or has a workspace on its head branch. Not
-                  with --no-teammate-prs or the config's
-                  tickets.queueTeammatePrs false. With "repositories" (the workspaces
+                  user.email) or has a workspace on its head branch, a git
+                  worktree on it, or a local branch of that name with
+                  commits no remote has (unpushed work of the person's), in
+                  this repository or another of "repositories" with a
+                  checkout here. Not with --no-teammate-prs or the
+                  config's tickets.queueTeammatePrs false. The git
+                  worktrees of those other repositories count as
+                  workspaces for every ticket. With "repositories" (the workspaces
                   integration's, each {"name", "remote", "path", "current"}),
                   each line ends with the one its work lands in: the one
                   repository it names (from=named), else the one the
