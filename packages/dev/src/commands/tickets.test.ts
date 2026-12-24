@@ -1107,6 +1107,14 @@ describe("readRules for read-only trackers", () => {
       write({ linkedWork: "sometimes" })
       expect(readRules(root)).not.toHaveProperty("linkedWork")
       expect(readRules(root)).not.toHaveProperty("queueLinked")
+      write({ queueTeammatePrs: false, teammatePrBranch: "push" })
+      expect(readRules(root)).toMatchObject({
+        queueTeammatePrs: false,
+        teammatePrBranch: "push",
+      })
+      write({ queueTeammatePrs: "no", teammatePrBranch: "theirs" })
+      expect(readRules(root)).not.toHaveProperty("queueTeammatePrs")
+      expect(readRules(root)).not.toHaveProperty("teammatePrBranch")
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }

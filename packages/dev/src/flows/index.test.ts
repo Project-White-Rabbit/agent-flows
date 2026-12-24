@@ -1383,6 +1383,32 @@ describe("dev flows", () => {
     expect(skill).toContain("- **Tried:** with a `<test>`, what was tested")
   })
 
+  it("offers to work off a teammate's pull request, stacked unless told to push", () => {
+    const all = (id: string) =>
+      files
+        .filter((f) => f.path.startsWith(`flows/claude/${id}/`))
+        .map((f) => f.content)
+        .join("\n")
+    const queue = all("start-ticket-queue")
+    expect(queue).toContain("tickets.queueTeammatePrs")
+    expect(queue).toContain("[--no-teammate-prs]")
+    expect(queue).toContain("`prAuthors` op")
+    expect(queue).toContain("`currentUser` op")
+    expect(queue).toContain("**Work off #<n>**")
+    expect(queue).toContain("--pr <n> --pr-branch <stack|push>")
+    expect(queue).toContain("`fork` (its branch is in another repository")
+    const start = all("start-work")
+    expect(start).toContain("[--pr <n> [--pr-branch <stack|push>]]")
+    expect(start).toContain("`pr-merged #<n>`")
+    expect(start).toContain("`<pr>` the line's `pr`")
+    expect(start).toContain("its `track` op in that path")
+    for (const flow of [queue, start]) {
+      expect(flow).toContain(
+        "**A teammate's branch changes only when the person says.**",
+      )
+    }
+  })
+
   it("covers the gaps moving bitfab-dev onto the base found", () => {
     const all = (id: string) =>
       files

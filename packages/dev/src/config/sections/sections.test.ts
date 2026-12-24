@@ -1098,6 +1098,21 @@ describe("queue order", () => {
   })
 })
 
+describe("teammates' pull requests in tickets", () => {
+  it("checks queueTeammatePrs and teammatePrBranch", () => {
+    const issues = (tickets: object) =>
+      checkConfig({ version: 2, repo: { baseBranch: "main" }, tickets }).issues
+    expect(
+      issues({ queueTeammatePrs: false, teammatePrBranch: "push" }),
+    ).toEqual([])
+    expect(issues({ teammatePrBranch: "stack" })).toEqual([])
+    expect(issues({ teammatePrBranch: "theirs" })).toEqual([
+      "tickets.teammatePrBranch must be `stack` or `push`",
+    ])
+    expect(issues({ queueTeammatePrs: "yes" })).not.toEqual([])
+  })
+})
+
 describe("workspace name template", () => {
   it("names the issue with {id} or {title} and no other placeholder", () => {
     expect(workspaceNameProblem("{id}: {title}")).toBe(undefined)
