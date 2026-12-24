@@ -162,10 +162,13 @@ export type Workspace = {
 
 export type StartOptions = {
   /**
-   * Every new workspace's section; null for none. Undefined: the current
-   * one's, or none in another repository, whose sections aren't this one's.
+   * Every new workspace's section; null for none. Undefined: its issue's
+   * priority's, or with no issue the current one's (none in another
+   * repository, whose sections aren't this one's).
    */
   section?: string | null
+  /** The sections already there, one of which is used when it's for the same. */
+  sections?: string[]
   /** The workspaces open in another repository (`--workspaces-repository`). */
   otherRepository?: boolean
   byRank?: boolean
@@ -499,24 +502,82 @@ export function followsTemplate(
   return false
 }
 
-/** The rank a section is named for, in any case: Superset lowercases them. */
+/**
+ * A section's name with what people vary taken out: case, spaces,
+ * punctuation, and emoji (`🔥 P0`, `[p0]`, and `P-0` are all `p0`). A name
+ * with no letters or digits is only itself.
+ */
+function sectionKey(section: string): string {
+  const name = section.trim().toLowerCase()
+  return name.replace(/[^\p{L}\p{N}]+/gu, "") || name
+}
+
+/**
+ * The rank a section is named for, however it's written: the team's name for
+ * it, the tracker's own (`High` where the team says `P0`), or both
+ * (`P0 - High`), with or without the word "priority". Any other word makes it
+ * another section: `High touch` isn't `High`.
+ */
 function rankOfSection(
   section: string | null | undefined,
   ranks: string[],
 ): string | undefined {
-  const key = section?.trim().toLowerCase()
-  return ranks.find((rank) => rank.toLowerCase() === key)
+  if (!section?.trim()) {
+    return undefined
+  }
+  const key = sectionKey(section)
+  // The team's own names first, so another rank's alias never takes one.
+  return (
+    ranks.find((rank) => sectionKey(rank) === key) ??
+    ranks.find((rank, i) => {
+      const [own, tracker] = [rank, DEFAULT_RANKS[i] ?? rank].map(sectionKey)
+      return [own, tracker, own + tracker, tracker + own].some((name) =>
+        [name, `${name}priority`, `priority${name}`].includes(key),
+      )
+    })
+  )
+}
+
+/** The one of `sections` that `name` is, as the app spells it. */
+function sectionNamed(name: string, sections: string[]): string | undefined {
+  const exact = sections.find((s) => s.toLowerCase() === name.toLowerCase())
+  return exact ?? sections.find((s) => sectionKey(s) === sectionKey(name))
+}
+
+/** The one of `sections` that's for `rank`, the closest to its name first. */
+function sectionForRank(
+  rank: string,
+  ranks: string[],
+  sections: string[],
+): string | undefined {
+  return (
+    sectionNamed(rank, sections) ??
+    sections.find((s) => rankOfSection(s, ranks) === rank)
+  )
+}
+
+/** The sections in use in one repository; this one without `repository`. */
+function sectionsOf(
+  workspaces: Workspace[],
+  repository?: string | null,
+): string[] {
+  return workspaces
+    .filter((w) => (w.repository ?? null) === (repository ?? null))
+    .map((w) => w.section?.trim() ?? "")
+    .filter((section) => section !== "")
 }
 
 /**
- * The section for its issue's priority now, spelled as the app spells the one
- * it's in (a lowercase `p0` beside `P0` would be a second section), for a workspace that sits in
- * another priority's (where start-work's `--section-by-rank` filed it).
+ * The section for its issue's priority now, for a workspace that sits in
+ * another priority's (where start-work filed it): the one of `sections` that's
+ * for it, else a new one spelled the way the app spells the one it's in (a
+ * lowercase `p0` beside `P0` would be a second section).
  */
 function movedSection(
   ticket: Ticket,
   workspace: Workspace,
   ranks: string[],
+  sections: string[],
 ): string | undefined {
   const sits = rankOfSection(workspace.section, ranks)
   const rank = rankName(ticket.priority, ranks)
@@ -524,9 +585,12 @@ function movedSection(
     return undefined
   }
   const section = workspace.section?.trim()
-  return section !== sits && section === sits.toLowerCase()
-    ? rank.toLowerCase()
-    : rank
+  return (
+    sectionForRank(rank, ranks, sections) ??
+    (section !== sits && section === sits.toLowerCase()
+      ? rank.toLowerCase()
+      : rank)
+  )
 }
 
 /** What sync does with this workspace's name once its issue may have changed. */
@@ -539,8 +603,8 @@ export type Refresh =
  * The name this workspace takes now: the template filled in for the issue as
  * it is, when the current name followed the template (so a new title,
  * priority, or due date shows), and left alone when someone named it by hand.
- * A workspace in the section named for a priority (start-work's
- * `--section-by-rank`) moves to the one for the issue's priority now.
+ * A workspace in the section named for a priority (where start-work files
+ * it) moves to the one for the issue's priority now.
  * `earlier` are templates the repo used before: a name one of them gave
  * counts as the template's too, not as one given by hand.
  */
@@ -550,10 +614,11 @@ export function refreshName(
   template: string = DEFAULT_WORKSPACE_NAME,
   ranks: string[] = DEFAULT_RANKS,
   earlier: string[] = [],
+  sections: string[] = [],
 ): Refresh {
   const current = workspace.name?.trim() ?? ""
   const name = workspaceName(ticket, template, ranks)
-  const section = movedSection(ticket, workspace, ranks)
+  const section = movedSection(ticket, workspace, ranks, sections)
   if (
     current !== name &&
     ![template, ...earlier].some((t) => followsTemplate(current, ticket.id, t))
@@ -649,16 +714,45 @@ function notStarted(ticket: Ticket): boolean {
 }
 
 /**
- * A new workspace's section without --section-by-rank: the one given, else
- * the current workspace's, or none in another repository, whose sections
- * aren't this one's.
+ * The section of a new workspace on an issue: the one given, else the one
+ * named for the issue's priority. An issue with no priority goes in none,
+ * unless the team named that rank or `byRank` asks for it, so a tracker
+ * without priorities doesn't file everything under "No priority". A section
+ * already there for the same thing is used however it's written.
  */
-function sectionFor(
+function ticketSection(
+  ticket: Ticket,
+  options: StartOptions,
+): string | null | undefined {
+  if (!options.byRank && options.section !== undefined) {
+    return givenSection(options)
+  }
+  const { ranks = DEFAULT_RANKS, sections = [] } = options
+  const rank = rankName(ticket.priority, ranks)
+  return !options.byRank && rank === DEFAULT_RANKS.at(-1)
+    ? null
+    : (sectionForRank(rank, ranks, sections) ?? rank)
+}
+
+/** `--section`'s, as the app spells it when it's there already. */
+function givenSection({
+  section,
+  sections = [],
+}: StartOptions): string | null | undefined {
+  return section ? (sectionNamed(section, sections) ?? section) : section
+}
+
+/**
+ * The section of a new workspace with no issue: the one given, else the
+ * current workspace's, or none in another repository, whose sections aren't
+ * this one's.
+ */
+function untrackedSection(
   workspaces: Workspace[],
   options: StartOptions,
 ): string | null {
   if (options.section !== undefined) {
-    return options.section
+    return givenSection(options) ?? null
   }
   if (options.otherRepository) {
     return null
@@ -703,16 +797,13 @@ export function planStart(
       move: notStarted(ticket),
     }
   }
-  const section = options.byRank
-    ? rankName(ticket.priority, options.ranks)
-    : sectionFor(workspaces, options)
   return {
     action: "start",
     id: ticket.id,
     ticket,
     name: workspaceName(ticket, options.workspaceName, options.ranks),
     ...(pull ? branchOffPull(ticket, pull, pullBranch) : branchFor(ticket)),
-    section,
+    section: ticketSection(ticket, options) ?? null,
     move: notStarted(ticket),
     ...(pull ? { pull, pullBranch } : {}),
   }
@@ -902,7 +993,7 @@ export function planUntracked(
     title: title.trim(),
     name: title.trim(),
     branch,
-    section: sectionFor(workspaces, options),
+    section: untrackedSection(workspaces, options),
   }
 }
 
@@ -978,7 +1069,7 @@ export function planReuse(
     name: start.name,
     from,
     branch: reuseBranch(ticket, from),
-    section: options.byRank ? start.section : options.section,
+    section: options.byRank ? start.section : givenSection(options),
     addLine: !start.exact,
     move: start.move,
   }
@@ -1001,7 +1092,7 @@ export function planRename(
     name: title.trim(),
     from,
     branch: branchPrefix(from) + slug,
-    section: options.section,
+    section: givenSection(options),
     addLine: false,
     move: false,
   }
@@ -1611,6 +1702,10 @@ function plan(args: Args): void {
   const options: StartOptions = {
     ...placement(args, target?.configRoot),
     otherRepository: elsewhere,
+    sections: sectionsOf(
+      input.workspaces ?? [],
+      elsewhere ? target.name : undefined,
+    ),
     ...(pull ? { pull, pullBranch: pullBranchOf(args) } : {}),
   }
   const workspaces = [
@@ -1703,7 +1798,10 @@ function reuse(args: Args): void {
     const others = [...(input.workspaces ?? []), ...listWorktrees()].filter(
       (w) => !w.current && w.branch !== from,
     )
-    planned = planReuse(tickets[0], others, from, options)
+    planned = planReuse(tickets[0], others, from, {
+      ...options,
+      sections: sectionsOf(input.workspaces ?? []),
+    })
   }
   if (planned.action !== "reuse") {
     console.log(describeStart(planned))
@@ -1720,9 +1818,11 @@ function reuse(args: Args): void {
 }
 
 function name(args: Args): void {
-  const input = readJson<{ ticket?: Ticket; workspace?: Workspace }>(
-    requiredFlag(args, "input"),
-  )
+  const input = readJson<{
+    ticket?: Ticket
+    workspace?: Workspace
+    sections?: string[]
+  }>(requiredFlag(args, "input"))
   if (!input.ticket?.id || typeof input.workspace?.name !== "string") {
     throw new UsageError(
       'name takes {"ticket": {"id", ...}, "workspace": {"name", "section"}}',
@@ -1738,7 +1838,14 @@ function name(args: Args): void {
     : { ...input.workspace, section: null }
   console.log(
     describeRefresh(
-      refreshName(input.ticket, workspace, template, ranksOf(args)),
+      refreshName(
+        input.ticket,
+        workspace,
+        template,
+        ranksOf(args),
+        [],
+        input.sections,
+      ),
     ),
   )
 }
@@ -1980,7 +2087,12 @@ export function planSections(
           : undefined,
       uses: () => "{priority}",
       change: (ticket, workspace, { ranks }) => {
-        const section = movedSection(ticket, workspace, ranks)
+        const section = movedSection(
+          ticket,
+          workspace,
+          ranks,
+          sectionsOf(workspaces, workspace.repository),
+        )
         return section
           ? {
               name: workspace.name?.trim() ?? "",
@@ -2321,14 +2433,20 @@ const USAGE = `Usage: work.ts <command>
                   a format of YYYY, YY, MMM, MM, M, DD, and D), and
                   {title:N} and {category:N} (cut to N
                   characters, at a word when one ends in reach)). Without a
-                  placement flag, a workspace goes in the section of the one
-                  this session runs in, or none.
+                  section flag, a workspace goes in the section named for
+                  its ticket's priority (tickets.ranks), or in none when it
+                  has no priority and the config doesn't name that rank;
+                  --section-by-rank files those under "No priority" too.
+                  A section a workspace in <file> is in is used when it's for
+                  the same thing, whatever its case, punctuation, or emoji
+                  ("p0", "🔥 P0"), and for a priority also under the
+                  tracker's name for it or with "priority" ("High priority",
+                  "P0 - High").
                   With --workspaces-repository, the workspaces open in another
                   repository, the one of "repositories" in <file> (the
                   workspaces integration's, as for list) <name> gives: names
                   and ranks come from the config in its checkout, its git
-                  worktrees count too, and without a placement flag a
-                  workspace goes in no section. A first line says so:
+                  worktrees count too. A first line says so:
                     REPOSITORY "<name>" path=<"path"|none> config=<own|this>
                           base=<branch|default> [here] [reason="<why>"]
                   config=this when this repo's config stands in for it, and
@@ -2339,7 +2457,9 @@ const USAGE = `Usage: work.ts <command>
                   With --title, plans one new workspace for work with no
                   ticket (<file> gives only "workspaces"), named <title> on
                   a branch from it, its agent's prompt the title and the
-                  notes in --notes:
+                  notes in --notes, and without a section flag in the section
+                  of the workspace this session runs in, or none (none with
+                  --workspaces-repository):
                     START "<title>" name="<title>" branch=<branch> exact=no
                           section=<"name"|none> state=keep prompt=<file>
                   or EXISTS "<title>" workspace="<name>" branch=<branch>
@@ -2362,8 +2482,8 @@ const USAGE = `Usage: work.ts <command>
                   left in) instead of git branch -m.
   name --input <file> [--ranks <names>]
                   The name for the workspace in <file> ({"ticket": {...},
-                  "workspace": {"name", "section"}}, the ticket as for
-                  plan) now, as sync keeps it in step with its issue:
+                  "workspace": {"name", "section"}, "sections": [the ones
+                  in use in this repository]}, the ticket as for plan) now, as sync keeps it in step with its issue:
                     RENAME name="<new>" from="<old>" section=<"name"|keep>
                   when its name follows the config's tickets.workspaceName
                   and the issue's title, priority, category, or due date
