@@ -49,24 +49,40 @@ import {
   checkSource,
   describeSource,
   gitCommonDir,
+  gitDir,
   localConfigPath,
   readLocal,
   type TokenSource,
   tokenKey,
+  workTree,
   writeLocal,
 } from "../config/local.ts"
 import { SECTIONS } from "../config/sections/index.ts"
 import type { IntegrationSpec, SectionSpec } from "../config/types.ts"
 import { type LoadedAdapter, loadAdapters } from "../integrations/adapters.ts"
 import { INTEGRATIONS } from "../integrations/index.ts"
-import { isMain, printJson, readStdin, run, runMain } from "./lib.ts"
+import { isMain, printJson, readStdin, runMain, UsageError } from "./lib.ts"
 
 /** Exit code that tells a flow the repo isn't configured for what it needs. */
 export const NOT_CONFIGURED_EXIT = 2
 
+/**
+ * The root of the repo's checkout `cwd` is in, found from inside its git dir
+ * too, or `cwd` itself when it isn't in a git repo. Fails in a git dir with no
+ * work tree (a bare repo), where there's no root to read a config from.
+ */
 export function repoRoot(cwd = process.cwd()): string {
-  const result = run("git", ["-C", cwd, "rev-parse", "--show-toplevel"])
-  return result.status === 0 ? result.stdout.trim() : cwd
+  const root = workTree(cwd)
+  if (root) {
+    return root
+  }
+  const dir = gitDir(cwd)
+  if (dir) {
+    throw new UsageError(
+      `can't find the checkout to read ${CONFIG_PATH} from: ${cwd} is in the git directory ${dir}, which has no work tree. Run this from the repo's checkout.`,
+    )
+  }
+  return cwd
 }
 
 export type Loaded = {
@@ -198,6 +214,28 @@ export function loadConfig(root: string): Loaded {
   }
 }
 
+/**
+ * The config at `root`, for a command that can't do its work without one:
+ * going on with the defaults would quietly name, rank, and format things in a
+ * way the team didn't choose. Fails when it's missing, naming where it looked,
+ * or invalid.
+ */
+export function neededConfig(root: string): RawConfig {
+  const loaded = loadConfig(root)
+  if (loaded.config) {
+    return loaded.config
+  }
+  if (loaded.exists) {
+    throw new UsageError(
+      `${loaded.configPath} is invalid: ${loaded.issues.join("; ")}. Run the configure command to fix it.`,
+    )
+  }
+  const looked = [loaded.configPath, localConfigFile(root)].filter(Boolean)
+  throw new UsageError(
+    `no ${CONFIG_PATH} found (looked for ${looked.join(" and ")}). Run this from the repo's checkout, or run the configure command first.`,
+  )
+}
+
 /** Another repository's config, or why this one's stands in for it. */
 export type RepositoryConfig =
   | { root: string; config: RawConfig }
@@ -215,7 +253,12 @@ export function repositoryConfig(checkout?: string | null): RepositoryConfig {
   if (!fs.existsSync(checkout)) {
     return { problem: `its checkout ${checkout} doesn't exist` }
   }
-  const root = repoRoot(checkout)
+  let root: string
+  try {
+    root = repoRoot(checkout)
+  } catch (error) {
+    return { problem: error instanceof Error ? error.message : String(error) }
+  }
   const loaded = loadConfig(root)
   if (loaded.config) {
     return { root, config: loaded.config }
@@ -919,11 +962,11 @@ export function newHookSuggestions(
 
 async function main(): Promise<void> {
   const [command = "show", ...args] = process.argv.slice(2)
-  const root = repoRoot()
   if (command === "help" || command === "--help" || command === "-h") {
     process.stdout.write(HELP)
     return
   }
+  const root = repoRoot()
   if (command === "show") {
     const loaded = loadConfig(root)
     const custom = customIntegrations(loaded.draft).claimed.map((p) =>

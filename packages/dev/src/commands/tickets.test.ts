@@ -964,6 +964,27 @@ describe("tickets.ts", () => {
     expect(result.stdout.trim()).toBe("PROBLEM the plan has no items")
   })
 
+  it("stops when there's no config, naming where it looked", () => {
+    const dir = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "tickets-")),
+    )
+    dirs.push(dir)
+    fs.writeFileSync(path.join(dir, "plan.json"), JSON.stringify(plan))
+    const result = spawnSync(
+      "node",
+      [
+        path.join(import.meta.dirname, "tickets.ts"),
+        ...["check", "--plan", "plan.json"],
+      ],
+      { cwd: dir, encoding: "utf8" },
+    )
+    expect(result.status).toBe(2)
+    expect(result.stdout).toBe("")
+    expect(result.stderr).toContain(
+      path.join(dir, ".agent-flows", "config.json"),
+    )
+  })
+
   it("prints what a parent takes from a sub-issue sync filed", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tickets-"))
     dirs.push(dir)
@@ -1085,7 +1106,7 @@ describe("planIds", () => {
 })
 
 describe("readRules for read-only trackers", () => {
-  it("reads linkedWork and queueLinked, ignoring values it doesn't know", () => {
+  it("reads linkedWork and queueLinked, refusing values it doesn't know", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "tickets-rules-"))
     try {
       spawnSync("git", ["-C", root, "init", "--quiet"])
@@ -1105,16 +1126,14 @@ describe("readRules for read-only trackers", () => {
         queueLinked: false,
       })
       write({ linkedWork: "sometimes" })
-      expect(readRules(root)).not.toHaveProperty("linkedWork")
-      expect(readRules(root)).not.toHaveProperty("queueLinked")
+      expect(() => readRules(root)).toThrow("tickets.linkedWork must be")
       write({ queueTeammatePrs: false, teammatePrBranch: "push" })
       expect(readRules(root)).toMatchObject({
         queueTeammatePrs: false,
         teammatePrBranch: "push",
       })
       write({ queueTeammatePrs: "no", teammatePrBranch: "theirs" })
-      expect(readRules(root)).not.toHaveProperty("queueTeammatePrs")
-      expect(readRules(root)).not.toHaveProperty("teammatePrBranch")
+      expect(() => readRules(root)).toThrow("tickets.teammatePrBranch")
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }

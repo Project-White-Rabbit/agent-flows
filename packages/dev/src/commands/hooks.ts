@@ -30,6 +30,7 @@ import {
   pointName,
   skipReason,
 } from "../config/hooks.ts"
+import { workTree } from "../config/local.ts"
 import type { Hook } from "../config/types.ts"
 import { loadConfig } from "./configure.ts"
 import {
@@ -834,7 +835,7 @@ function request(
     throw new UsageError("an after point needs --outcome success or failure")
   }
   checkFlags(args.flags, flow)
-  const root = git(process.cwd(), ["rev-parse", "--show-toplevel"])
+  const root = workTree()
   if (!root) {
     throw new UsageError("not inside a git checkout")
   }

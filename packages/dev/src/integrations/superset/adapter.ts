@@ -7,6 +7,7 @@
 
 import { spawnSync } from "node:child_process"
 import path from "node:path"
+import { workTree } from "../../config/local.ts"
 import type { Adapter, SessionContext } from "../../config/types.ts"
 import { cli } from "../checks.ts"
 import { supersetProject } from "./project.ts"
@@ -104,11 +105,6 @@ export function workspacesIn(
   }))
 }
 
-function git(args: string[]): string | undefined {
-  const result = spawnSync("git", args, { encoding: "utf8" })
-  return result.status === 0 ? result.stdout.trim() : undefined
-}
-
 function sessionAt(root: string): SessionContext {
   return {
     env: process.env,
@@ -152,7 +148,7 @@ export const workspaces: Adapter = {
   needs: "cli",
   optional: ["repository"],
   async run({ args }) {
-    const root = git(["rev-parse", "--show-toplevel"]) ?? process.cwd()
+    const root = workTree() ?? process.cwd()
     let project: string
     if (args.repository) {
       project = projectNamed(args.repository)

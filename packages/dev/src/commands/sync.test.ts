@@ -720,7 +720,36 @@ describe("sync.ts (as a script)", { timeout: 30_000 }, () => {
     git("commit", "-q", "--allow-empty", "-m", "Init")
     git("push", "-q", "origin", "HEAD:main")
     git("switch", "-q", "-c", "feature")
+    // This machine's override, so the tree stays clean.
+    fs.mkdirSync(path.join(work(), ".git", "agent-flows"))
+    fs.writeFileSync(
+      path.join(work(), ".git", "agent-flows", "config.json"),
+      JSON.stringify({ version: 7, repo: { baseBranch: "main" } }),
+    )
   }
+
+  it("surveys the checkout from inside its git dir, and stops with no config", () => {
+    init()
+    fs.writeFileSync(path.join(work(), "new.txt"), "new")
+    const inside = path.join(work(), ".git", "agent-flows")
+    const survey = (cwd: string) =>
+      spawnSync(
+        "node",
+        [script, "survey", "local", "--base", "main", "--pr", "none"],
+        { cwd, encoding: "utf8" },
+      )
+    const fromRoot = survey(work())
+    expect(JSON.parse(fromRoot.stdout).dirty).toBe(true)
+    expect(survey(inside).stdout).toBe(fromRoot.stdout)
+
+    fs.rmSync(path.join(inside, "config.json"))
+    const none = survey(inside)
+    expect(none.status).toBe(2)
+    expect(none.stdout).toBe("")
+    expect(none.stderr).toContain(
+      path.join(fs.realpathSync(work()), ".agent-flows", "config.json"),
+    )
+  })
 
   it("reads the branch's remote tip for a catch-up by rebase", () => {
     init()
@@ -1090,7 +1119,6 @@ describe("sync.ts (as a script)", { timeout: 30_000 }, () => {
   it("moves a worktree's old state file into the shared dir", () => {
     init()
     const gitDir = git("rev-parse", "--absolute-git-dir").trim()
-    fs.mkdirSync(path.join(gitDir, "agent-flows"))
     fs.writeFileSync(
       path.join(gitDir, "agent-flows", "sync.json"),
       JSON.stringify({ branches: { feature: { issue: "ENG-7" } } }),

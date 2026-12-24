@@ -1463,6 +1463,49 @@ describe("work.ts", () => {
     expect(own).toContain('section="P0"')
   })
 
+  it("uses the repo's config when run from inside its git dir", () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
+    const api = repo("api", API)
+    const inside = path.join(api, ".git", "agent-flows", "start-work", "ENG-12")
+    fs.mkdirSync(inside, { recursive: true })
+    const [start] = planInto(inside, null)
+    expect(start).toContain('name="api P0: Fix the login redirect"')
+    expect(start).toContain('section="P0"')
+  })
+
+  it("stops when no usable config can be found, naming where it looked", () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
+    const planIn = (cwd: string) => {
+      fs.writeFileSync(
+        path.join(cwd, "start.json"),
+        JSON.stringify({ tickets: [ticket()] }),
+      )
+      return spawnSync(
+        "node",
+        [
+          path.join(import.meta.dirname, "work.ts"),
+          ...["plan", "--input", "start.json"],
+        ],
+        { cwd, encoding: "utf8" },
+      )
+    }
+    const bare = repo("bare")
+    const inside = path.join(bare, ".git", "agent-flows")
+    fs.mkdirSync(inside)
+    for (const cwd of [bare, inside]) {
+      const result = planIn(cwd)
+      expect(result.status).toBe(2)
+      expect(result.stdout).toBe("")
+      expect(result.stderr).toContain(
+        path.join(bare, ".agent-flows", "config.json"),
+      )
+      expect(result.stderr).toContain(path.join(inside, "config.json"))
+    }
+    const broken = planIn(repo("broken", "{"))
+    expect(broken.status).toBe(2)
+    expect(broken.stderr).toContain("is invalid: not valid JSON")
+  })
+
   it("applies this machine's override in the other repository", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
     const api = repo("api", API)

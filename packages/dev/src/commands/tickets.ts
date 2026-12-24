@@ -36,7 +36,7 @@ import {
   ranksProblem,
   workspaceNameProblem,
 } from "../config/sections/tickets.ts"
-import { loadConfig, repoRoot } from "./configure.ts"
+import { neededConfig, repoRoot } from "./configure.ts"
 import {
   type Flags,
   isMain,
@@ -1249,10 +1249,9 @@ export function today(timeZone?: string, now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
-/** The config's `tickets` section, from the repo this runs in. */
+/** The `tickets` section of the config at `root`; fails when there's no config. */
 export function readRules(root: string): Rules {
-  const config = loadConfig(root).config
-  const section = config ? getAt(config, "tickets") : undefined
+  const section = getAt(neededConfig(root), "tickets")
   if (!section || typeof section !== "object") {
     return {}
   }
