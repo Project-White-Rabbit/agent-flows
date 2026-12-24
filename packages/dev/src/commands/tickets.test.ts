@@ -81,6 +81,43 @@ describe("checkPlan", () => {
     ])
   })
 
+  it("says where a judged priority came from, and never re-ranks an issue with one", () => {
+    const spun: Plan = {
+      items: [
+        { key: "a", title: "Follow-up", priority: "P0", priorityFrom: "ENG-9" },
+        { key: "b", title: "Rename", priority: "low", priorityFrom: "minor" },
+        { key: "d", title: "Loss", priority: "urgent", priorityFrom: "judged" },
+        {
+          key: "c",
+          match: "ENG-12",
+          priority: "urgent",
+          priorityFrom: "ENG-9",
+          existing: { title: "Filed already", priority: "low" },
+        },
+      ],
+    }
+    const ranks = ["Urgent", "P0", "P1", "P2", "Audit"]
+    const { rows } = checkPlan(spun, TODAY, { ranks })
+    const table = renderTable(rows, ranks)
+    expect(table).toContain("| Follow-up |  | high (P0) (from ENG-9) |")
+    expect(table).toContain("| Rename |  | low (P2) (minor) |")
+    expect(table).toContain("| Loss |  | urgent (judged) |")
+    expect(table).toContain("| Filed already |  | low (P2) |")
+    expect(rows[3]?.action).toBe("unchanged")
+  })
+
+  it("raises a parent over a judged priority without asking", () => {
+    const tree: Plan = {
+      items: [
+        { key: "p", title: "Parent", priority: "low", priorityFrom: "minor" },
+        { key: "c", title: "Child", parent: "p", priority: "high" },
+      ],
+    }
+    const checked = checkPlan(tree, TODAY, { parentFollowsSubIssues: true })
+    expect(checked.checks).toEqual([])
+    expect(renderTable(checked.rows)).toContain("high (sub-issues)")
+  })
+
   it("refers to a filed item by its issue once it has one", () => {
     const filed = recordFiled(structuredClone(plan), "sync", "ENG-40")
     const table = renderTable(checkPlan(filed, TODAY).rows)

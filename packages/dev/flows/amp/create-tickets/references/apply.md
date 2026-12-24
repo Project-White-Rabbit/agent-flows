@@ -26,7 +26,7 @@ When an op fails, carry on with the other rows and note it. A row that didn't fi
 
 #### Issue fields
 
-Take each field from, in order: the notes and the user in this session, the repo's agent instructions (`AGENTS.md`, `CLAUDE.md`, and the docs they point to for ranking or filing work), then the entry's `values` of the same name; the plan already holds what you chose. A field the notes set counts as the user asking. Pass as `<fields>` only the fields that change.
+Take each field from, in order: the notes and the user in this session, the repo's agent instructions (`AGENTS.md`, `CLAUDE.md`, and the docs they point to for ranking or filing work), then the entry's `values` of the same name; the plan already holds what you chose, including a priority or due date taken from the current issue. A field the notes set counts as the user asking. Pass as `<fields>` only the fields that change.
 
 - **Priority:** set it when filing, and on an update only when the issue has none. Never change a priority the issue already has, since a person may have set it, unless the user asks to in this session.
 - **Labels:** when there's a set to pick from (the agent instructions' or `values.labels`), exactly one of it that fits the kind of work. Judge it again on each full update: keep the current one unless another fits strictly better, and never add or remove labels outside the set.
@@ -40,7 +40,7 @@ Take each field from, in order: the notes and the user in this session, the repo
 
 Lead with anything that needs attention: a failed op (what failed and why), a skipped search, and items left unfiled. Then:
 
-- Each issue filed, updated, or left unchanged, as a link: `[<ID>: <title>](<URL>)`, grouped by what happened.
+- Each issue filed, updated, or left unchanged, as a link: `[<ID>: <title>](<URL>)`, grouped by what happened. For one filed with a `priorityFrom`, its priority and where it came from (`high, from ENG-12`; `low, minor`; `urgent, judged: loses saved data`), so a wrong guess is easy to spot.
 - How many blocked-by links were made.
 - The planning document, as a link, and whether it was created or updated; or why there's none.
 - Items dropped because a closed issue did the work, and issues already tracked in an entry at `link`.
