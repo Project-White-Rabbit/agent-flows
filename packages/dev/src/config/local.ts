@@ -33,16 +33,58 @@ export function localConfigPath(gitCommonDir: string): string {
   return path.join(gitCommonDir, "agent-flows", "config.json")
 }
 
-export function gitCommonDir(root: string): string | undefined {
+function revParse(cwd: string, flag: string): string | undefined {
   try {
-    return execFileSync(
-      "git",
-      ["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-    ).trim()
+    return (
+      execFileSync(
+        "git",
+        ["-C", cwd, "rev-parse", "--path-format=absolute", flag],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+      ).trim() || undefined
+    )
   } catch {
     return undefined
   }
+}
+
+export function gitCommonDir(root: string): string | undefined {
+  return revParse(root, "--git-common-dir")
+}
+
+/** The git dir `cwd` is in or belongs to: a linked worktree's own one. */
+export function gitDir(cwd: string): string | undefined {
+  return revParse(cwd, "--absolute-git-dir")
+}
+
+/**
+ * The root of the work tree `cwd` is in, or, from inside a git dir (where
+ * flows keep their files, and `--show-toplevel` fails), of the one that git
+ * dir belongs to: a linked worktree's own, not the main checkout. Undefined
+ * outside a repo, and in a git dir with no work tree to find (a bare repo).
+ */
+export function workTree(cwd = process.cwd()): string | undefined {
+  const top = revParse(cwd, "--show-toplevel")
+  if (top) {
+    return top
+  }
+  const dir = gitDir(cwd)
+  if (!dir) {
+    return undefined
+  }
+  // A linked worktree's git dir names its `.git` file in `gitdir`; a main
+  // checkout's is its `.git` folder. Git finds a submodule's by itself.
+  let dotGit = dir
+  try {
+    const link = fs.readFileSync(path.join(dir, "gitdir"), "utf8").trim()
+    dotGit = path.resolve(dir, link)
+  } catch {
+    // Not a linked worktree's.
+  }
+  const root = path.dirname(dotGit)
+  // A bare repo's parent, or a folder a deleted worktree was in, isn't it.
+  return path.basename(dotGit) === ".git" && gitDir(root) === dir
+    ? revParse(root, "--show-toplevel")
+    : undefined
 }
 
 export function readLocal(root: string): LocalSettings {

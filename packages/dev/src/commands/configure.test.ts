@@ -4,6 +4,57 @@ import os from "node:os"
 import path from "node:path"
 import { afterAll, afterEach, describe, expect, it } from "vitest"
 import { CONFIG_VERSION, serializeConfig } from "../config/config.ts"
+import { repoRoot, repositoryConfig } from "./configure.ts"
+
+describe("repoRoot", () => {
+  let dir: string
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args],
+      { cwd: dir, encoding: "utf8", stdio: "pipe" },
+    )
+  const under = (...parts: string[]) => {
+    const at = path.join(dir, ...parts)
+    fs.mkdirSync(at, { recursive: true })
+    return at
+  }
+  const temp = () => {
+    dir = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "agent-flows-root-")),
+    )
+  }
+
+  it("finds the checkout a git dir belongs to, a linked worktree's own", () => {
+    temp()
+    git("init", "-q", "main")
+    git("-C", "main", "commit", "-q", "--allow-empty", "-m", "Init")
+    git("-C", "main", "worktree", "add", "-q", "../linked")
+    const main = path.join(dir, "main")
+    const linked = path.join(dir, "linked")
+    expect(repoRoot(under("main", "src"))).toBe(main)
+    expect(repoRoot(under("main", ".git"))).toBe(main)
+    expect(repoRoot(under("main", ".git", "agent-flows", "x"))).toBe(main)
+    const own = ["main", ".git", "worktrees", "linked", "agent-flows", "x"]
+    expect(repoRoot(under(...own))).toBe(linked)
+    // Its folder deleted, the worktree is no checkout to read from.
+    fs.rmSync(linked, { recursive: true })
+    expect(() => repoRoot(under(...own))).toThrow("has no work tree")
+  })
+
+  it("fails in a bare repo, and gives a plain folder back", () => {
+    temp()
+    git("init", "-q", "--bare", "bare.git")
+    const bare = path.join(dir, "bare.git")
+    expect(() => repoRoot(bare)).toThrow(bare)
+    expect(repositoryConfig(bare)).toEqual({
+      problem: expect.stringContaining("has no work tree"),
+    })
+    expect(repoRoot(dir)).toBe(dir)
+  })
+})
 
 describe("configure.ts (as a script)", () => {
   let dir: string | undefined

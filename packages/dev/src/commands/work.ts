@@ -30,7 +30,7 @@ import {
   workspaceNameProblem,
 } from "../config/sections/tickets.ts"
 import { worktreePaths } from "../integrations/worktree/spec.ts"
-import { loadConfig, repoRoot, repositoryConfig } from "./configure.ts"
+import { neededConfig, repoRoot, repositoryConfig } from "./configure.ts"
 import {
   type Flags,
   isMain,
@@ -1830,9 +1830,7 @@ function name(args: Args): void {
   }
   const root = repoRoot()
   const template = readRules(root).workspaceName ?? DEFAULT_WORKSPACE_NAME
-  const { config } = loadConfig(root)
-  const moves =
-    config !== undefined && getAt(config, "sync.moveWorkspaceSection") === true
+  const moves = getAt(neededConfig(root), "sync.moveWorkspaceSection") === true
   const workspace = moves
     ? input.workspace
     : { ...input.workspace, section: null }

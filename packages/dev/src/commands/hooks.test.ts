@@ -891,6 +891,31 @@ describe("findings", () => {
   })
 })
 
+describe("hooks.ts (as a script)", () => {
+  it("runs the checkout's hooks from inside its git dir", () => {
+    const root = repo({
+      ".agent-flows/config.json": JSON.stringify({
+        version: 7,
+        repo: { baseBranch: "main" },
+        ready: { before: [{ name: "where", run: "pwd > ran.txt" }] },
+      }),
+    })
+    const result = spawnSync(
+      "node",
+      [
+        path.join(import.meta.dirname, "hooks.ts"),
+        ...["run", "ready.before", "--flow", "ready"],
+      ],
+      { cwd: path.join(root, ".git"), encoding: "utf8" },
+    )
+    expect(result.stderr).toBe("")
+    expect(result.status).toBe(0)
+    expect(fs.readFileSync(path.join(root, "ran.txt"), "utf8").trim()).toBe(
+      fs.realpathSync(root),
+    )
+  })
+})
+
 describe("checkFlags", () => {
   it("takes each flow's own values, and one way to resume", () => {
     const flags = (entries: Record<string, string>) =>

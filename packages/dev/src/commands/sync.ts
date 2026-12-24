@@ -19,7 +19,7 @@ import { type Routed, routeProject, routesOf } from "../config/projects.ts"
 import { BITFAB_DEV_FORMAT } from "../config/sections/sync.ts"
 import { usesOf } from "../config/use.ts"
 import { INTEGRATIONS } from "../integrations/index.ts"
-import { loadConfig } from "./configure.ts"
+import { neededConfig, repoRoot } from "./configure.ts"
 import {
   gitPath,
   isMain,
@@ -497,6 +497,15 @@ function git(args: string[]): string | undefined {
   return result.status === 0 ? result.stdout.trim() : undefined
 }
 
+/**
+ * `git` at the checkout's root, for what reads the work tree: from inside the
+ * git dir those commands fail, which would read as a clean tree.
+ */
+function treeGit(args: string[]): string | undefined {
+  const result = run("git", args, repoRoot())
+  return result.status === 0 ? result.stdout.trim() : undefined
+}
+
 function count(range: string): number {
   return Number(git(["rev-list", "--count", range]) ?? 0)
 }
@@ -543,7 +552,7 @@ function remoteHasBranch(branch: string): boolean | undefined {
 }
 
 function treeHash(): string {
-  const status = git(["status", "--porcelain"]) ?? ""
+  const status = treeGit(["status", "--porcelain"]) ?? ""
   return createHash("sha256").update(status).digest("hex")
 }
 
@@ -551,9 +560,8 @@ function treeHash(): string {
 function surveyProjects(
   baseRef: string | undefined,
 ): Record<string, Routed | null> {
-  const root = git(["rev-parse", "--show-toplevel"])
   let changed: string[] | undefined
-  return routedProjects(root ? loadConfig(root).config : undefined, () => {
+  return routedProjects(neededConfig(repoRoot()), () => {
     changed ??= changedFiles(baseRef)
     return changed
   })
@@ -561,8 +569,7 @@ function surveyProjects(
 
 /** The branch's sync format, with the config's sync section over `recorded`. */
 function readFormat(recorded: SyncFormat | undefined): SyncFormat {
-  const root = git(["rev-parse", "--show-toplevel"])
-  return syncFormat(root ? loadConfig(root).config : undefined, recorded)
+  return syncFormat(neededConfig(repoRoot()), recorded)
 }
 
 /** What the pull request will hold: changed since the merge base, uncommitted, and untracked. */
@@ -574,8 +581,8 @@ function changedFiles(baseRef: string | undefined): string[] {
       ...(baseRef
         ? lines(git(["diff", "--name-only", `${baseRef}...HEAD`]))
         : []),
-      ...lines(git(["diff", "--name-only", "HEAD"])),
-      ...lines(git(["ls-files", "--others", "--exclude-standard"])),
+      ...lines(treeGit(["diff", "--name-only", "HEAD"])),
+      ...lines(treeGit(["ls-files", "--others", "--exclude-standard"])),
     ]),
   ].sort()
 }
@@ -930,12 +937,7 @@ function survey(args: Args): void {
   const base = required(args, "base")
   const pr = parsePr(required(args, "pr"))
   const branch = currentBranch()
-  const root = git(["rev-parse", "--show-toplevel"])
-  const refusal = protectedRefusal(
-    branch,
-    base,
-    root ? loadConfig(root).config : undefined,
-  )
+  const refusal = protectedRefusal(branch, base, neededConfig(repoRoot()))
   if (refusal) {
     throw new Error(refusal)
   }
@@ -949,7 +951,7 @@ function survey(args: Args): void {
     baseRef = baseRefOf(base)
   }
   const head = git(["rev-parse", "HEAD"]) ?? "none"
-  const dirty = (git(["status", "--porcelain"]) ?? "") !== ""
+  const dirty = (treeGit(["status", "--porcelain"]) ?? "") !== ""
   const ahead = baseRef ? count(`${baseRef}..HEAD`) : 0
   const behind = baseRef ? count(`HEAD..${baseRef}`) : 0
   const upstream = `refs/remotes/origin/${branch}`
@@ -1150,8 +1152,7 @@ function upstream(_args: Args): void {
 }
 
 function syncSection(): Record<string, unknown> {
-  const root = git(["rev-parse", "--show-toplevel"])
-  const section = root ? loadConfig(root).config?.sync : undefined
+  const section = neededConfig(repoRoot()).sync
   return section && typeof section === "object"
     ? (section as Record<string, unknown>)
     : {}
@@ -1162,12 +1163,8 @@ function syncSection(): Record<string, unknown> {
  * config's `sync.adoptState` names.
  */
 function legacyOf(branch: string): LegacyState | undefined {
-  const root = git(["rev-parse", "--show-toplevel"])
-  if (!root) {
-    return undefined
-  }
   const adopt = syncSection().adoptState
-  return readLegacyState(root, branch, {
+  return readLegacyState(repoRoot(), branch, {
     files: Array.isArray(adopt)
       ? adopt.filter((f): f is string => typeof f === "string")
       : [],

@@ -137,6 +137,13 @@ export function flowDir(flow: string): string {
 }
 
 /**
+ * Prose for a step that runs commands on files in its `flowDir`: they run from
+ * the checkout, with the files given by path, never from that folder.
+ */
+export const RUN_FROM_ROOT =
+  "Run every command from the repo's root (`git rev-parse --show-toplevel`), giving it the files in `<dir>` by their absolute paths. Don't `cd` into `<dir>`: it's inside the git dir, not the checkout."
+
+/**
  * Prose for a step that reads configuration with `configure.ts get` or
  * `configure.ts integrations`: what to do when the repo isn't configured for
  * it. Every config-reading step uses this, so every flow fails the same way.

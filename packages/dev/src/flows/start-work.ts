@@ -7,6 +7,7 @@ import {
   HOOKS_COMMAND,
   hooksInvariant,
   REQUIRE_CONFIG,
+  RUN_FROM_ROOT,
   UNKNOWN_FLAGS,
   USE_INTEGRATIONS,
 } from "./kit.ts"
@@ -168,7 +169,7 @@ integration (a workspace app, or plain git worktrees); set it up with
    - **With \`--workspaces-repository <name>\`,** run that entry's \`repositories\` op now, before filing anything, and find the repository: the one with that \`name\`, else the only one whose remote's or path's last part is it. When there is none, or more than one, say which there are and stop. From here on \`<name>\` is its \`name\`, and \`<repository>\` in an op is that name. When it's \`current\`, it's this repository: say so, and go on as without the flag. When no variant of the op works here, go on with the name as given.
    - An issue belongs to the \`issueTracker\` entry whose \`issueRef\` it matches. Only an entry at \`level\` \`track\` gets its issues' branch line and state changed; at \`link\` they are only read.
    - **No issue tracker** (\`issueTracker\` is an empty list): there is no issue to read or file, so the work goes untracked. Issue ids or \`--start-only\` can't run without one: say the repo has no issue tracker, that \`{{cmd}}configure issueTracker\` adds one, and that \`{{cmd}}start-work --no-ticket <notes>\` opens a workspace on the work without an issue, and stop. Otherwise go on as \`--no-ticket\` without asking, and say in the report that no issue was filed because no issue tracker is configured, and that \`{{cmd}}configure issueTracker\` adds one.
-3. **Where its files go:** \`<dir>\` is ${flowDir("start-work")}, plus \`/<name>\` with \`--run <name>\`, so runs going at once don't write over each other's files (create it), and create-tickets' plans are in ${flowDir("create-tickets")}.
+3. **Where its files go:** \`<dir>\` is ${flowDir("start-work")}, plus \`/<name>\` with \`--run <name>\`, so runs going at once don't write over each other's files (create it), and create-tickets' plans are in ${flowDir("create-tickets")}. ${RUN_FROM_ROOT}
 4. **The issues**, from what is left of the arguments:
    - **Issue ids** (any case), and nothing else: use them as given. There is nothing to file.
    - **Notes, a link to them, or a sentence,** without \`--start-only\`: run {{flow:create-tickets}} with the text and \`--yes\`, so it files without its confirmation question and asks only what only the person can answer. With \`--confirm\` (and no \`--yes\`), leave \`--yes\` off and put its question as "file these and start a workspace on each?", so one yes covers both. If the person stops before filing, stop here too. Once it has filed, \`{{command:tickets}} ids --plan <create-tickets dir>/plan.json\` lists every issue it filed, updated, or left as is: those are the issues.
