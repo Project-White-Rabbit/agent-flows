@@ -50,6 +50,8 @@ import {
   type Priority,
   priorityNamed,
   readRules,
+  TEAMMATE_PR_BRANCHES,
+  type TeammatePrBranch,
   PRIORITIES as TRACKER_PRIORITIES,
 } from "./tickets.ts"
 
@@ -73,9 +75,40 @@ export type Ticket = {
   category?: string | null
   /** Its due date, `YYYY-MM-DD`, for `{due}` in a workspace name. */
   dueDate?: string | null
+  /** The pull requests attached to it, by URL. */
+  pullRequests?: string[]
+  /** Its pull requests, as the source-control `prAuthors` op read them. */
+  pulls?: Pull[]
   /** `getIssue` found nothing. */
   missing?: boolean
 }
+
+/** A pull request as the source-control integration's `prAuthors` op returned it. */
+export type Pull = {
+  number: number
+  url?: string
+  title?: string
+  state?: "open" | "closed" | "merged"
+  draft?: boolean
+  review?: "approved" | "changes-requested" | "pending" | null
+  /** Its last change, ISO 8601. */
+  updatedAt?: string | null
+  /** Its head branch. */
+  head?: string
+  /** Its head branch is in another repository. */
+  fork?: boolean
+  /** The login that opened it. */
+  author?: string | null
+  /** Each commit's author. */
+  commits?: {
+    login?: string | null
+    email?: string | null
+    name?: string | null
+  }[]
+}
+
+/** The person running this, as the source-control `currentUser` op returned them. */
+export type Me = { login?: string | null; emails?: string[] }
 
 /** An issue as the tracker's `assignedIssues` op returned it. */
 export type Assigned = {
@@ -94,6 +127,8 @@ export type Assigned = {
   project?: string | null
   openSubIssues?: boolean
   pullRequests?: string[]
+  /** Its pull requests, each read through the source-control `prAuthors` op. */
+  pulls?: Pull[]
   blocks?: boolean
   /** It's in a tracker entry at `link` (read-only). */
   link?: boolean
@@ -137,6 +172,10 @@ export type StartOptions = {
   ranks?: string[]
   /** How a workspace on an issue is named (`tickets.workspaceName`). */
   workspaceName?: string
+  /** A teammate's pull request the work goes off (`plan --pr`). */
+  pull?: Pull
+  /** Onto that pull request's branch (`push`), or a new one made from it (`stack`). */
+  pullBranch?: TeammatePrBranch
 }
 
 export type Start =
@@ -161,6 +200,9 @@ export type Start =
       exact: boolean
       section: string | null
       move: boolean
+      /** The teammate's pull request it works off, and how. */
+      pull?: Pull
+      pullBranch?: TeammatePrBranch
     }
 
 const CLOSED: Stage[] = ["done", "canceled"]
@@ -635,8 +677,23 @@ export function planStart(
   if (ticket.stage && CLOSED.includes(ticket.stage)) {
     return { action: "skip", id: ticket.id, reason: ticket.stage }
   }
+  const pull = options.pull
+  if (pull) {
+    const refused = workOff(pull)
+    if (refused !== "yes") {
+      return {
+        action: "skip",
+        id: ticket.id,
+        reason: `pr-${refused} #${pull.number}`,
+      }
+    }
+  }
   const anchored = branchFromDescription(ticket.description)
-  const existing = workspaceOn(workspaces, ticket.id, anchored)
+  const pullBranch = options.pullBranch ?? "stack"
+  const onTheirs = pull && pullBranch === "push" ? pull.head : undefined
+  const existing =
+    (onTheirs && workspaces.find((w) => w.branch === onTheirs)) ||
+    workspaceOn(workspaces, ticket.id, anchored)
   if (existing) {
     return {
       action: "exists",
@@ -654,18 +711,141 @@ export function planStart(
     id: ticket.id,
     ticket,
     name: workspaceName(ticket, options.workspaceName, options.ranks),
-    ...branchFor(ticket),
+    ...(pull ? branchOffPull(ticket, pull, pullBranch) : branchFor(ticket)),
     section,
     move: notStarted(ticket),
+    ...(pull ? { pull, pullBranch } : {}),
   }
 }
 
+/**
+ * The branch for work off a teammate's pull request: theirs exactly to push
+ * to it, else one of the person's own, as for any issue but never the
+ * `> Branch:` line (their sync wrote theirs there) and never one that could
+ * be taken for theirs, which a workspace would check out instead of making.
+ */
+export function branchOffPull(
+  ticket: Ticket,
+  pull: Pull,
+  mode: TeammatePrBranch,
+): { branch: string; exact: boolean } {
+  if (mode === "push" && pull.head) {
+    return { branch: pull.head, exact: true }
+  }
+  const own = branchFor({ ...ticket, description: null })
+  const last = (branch?: string) => branch?.split("/").at(-1)?.toLowerCase()
+  return last(own.branch) === last(pull.head)
+    ? { branch: `${own.branch}-stacked`, exact: false }
+    : { branch: own.branch, exact: false }
+}
+
+/** An address or login as compared: trimmed and lowercased. */
+function same(a?: string | null, b?: string | null): boolean {
+  return Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase())
+}
+
+/**
+ * Whether the person (`me`) opened or worked on a pull request: its author's
+ * login is theirs, or a commit's author is, by login or by email.
+ */
+export function isMine(pull: Pull, me: Me): boolean {
+  const emails = me.emails ?? []
+  return (
+    same(pull.author, me.login) ||
+    (pull.commits ?? []).some(
+      (c) => same(c.login, me.login) || emails.some((e) => same(c.email, e)),
+    )
+  )
+}
+
+/**
+ * Whether work can go off a pull request: `yes`, or why not: it's merged,
+ * closed, or from a fork (its branch isn't in this repository to push to or
+ * branch from).
+ */
+export function workOff(pull: Pull): "yes" | "merged" | "closed" | "fork" {
+  if (pull.state === "merged" || pull.state === "closed") {
+    return pull.state
+  }
+  if (pull.fork) {
+    return "fork"
+  }
+  return pull.head ? "yes" : "closed"
+}
+
+/**
+ * An issue's pull requests when every one is a teammate's: each read
+ * (`pulls` holds one per `pullRequests` entry), none opened or worked on by
+ * the person, and none with a workspace of theirs on its branch. Undefined
+ * when any is theirs, or can't be told (unread, or no `me` to compare with):
+ * work of theirs in flight, which stays out of the queue as before.
+ */
+export function teammatePulls(
+  issue: Assigned,
+  me: Me | undefined,
+  workspaces: Workspace[],
+): Pull[] | undefined {
+  const pulls = issue.pulls ?? []
+  const known = Boolean(me && (me.login || (me.emails ?? []).length > 0))
+  if (
+    !me ||
+    !known ||
+    pulls.length === 0 ||
+    pulls.length < (issue.pullRequests ?? []).length
+  ) {
+    return undefined
+  }
+  const taken = pulls.some(
+    (p) =>
+      isMine(p, me) || workspaces.some((w) => w.branch && w.branch === p.head),
+  )
+  return taken ? undefined : pulls
+}
+
+/** Where a pull request stands, as a question shows it. */
+export function pullState(pull: Pull): string {
+  if (pull.state === "merged" || pull.state === "closed") {
+    return pull.state
+  }
+  if (pull.draft) {
+    return "draft"
+  }
+  return pull.review === "approved" || pull.review === "changes-requested"
+    ? pull.review
+    : "open"
+}
+
+export function describePull(id: string, pull: Pull): string {
+  const updated = pull.updatedAt?.slice(0, 10) || "unknown"
+  return `PR ${id} #${pull.number} state=${pullState(pull)} work-off=${workOff(pull)} author="${pull.author ?? "unknown"}" updated=${updated} head=${pull.head ?? "unknown"} "${pull.title ?? ""}" ${pull.url ?? ""}`.trimEnd()
+}
+
 /** What the new workspace's agent starts on: the issue, minus its link lines. */
-export function agentPrompt(ticket: Ticket): string {
+export function agentPrompt(
+  ticket: Ticket,
+  pull?: Pull,
+  mode: TeammatePrBranch = "stack",
+): string {
   const body = withoutLinkLines(ticket.description ?? "")
   const head =
     `Work on issue ${ticket.id}: ${ticket.title}\n${ticket.url ?? ""}`.trim()
-  return body ? `${head}\n\n${body}\n` : `${head}\n`
+  const parts = [head, pull ? pullPrompt(pull, mode) : "", body]
+  return `${parts.filter(Boolean).join("\n\n")}\n`
+}
+
+/** What the agent is told about the teammate's pull request it works off. */
+export function pullPrompt(pull: Pull, mode: TeammatePrBranch): string {
+  const author = pull.author ?? "a teammate"
+  const what = `pull request #${pull.number}${pull.title ? ` "${pull.title}"` : ""}${pull.url ? ` (${pull.url})` : ""}`
+  const where =
+    mode === "push"
+      ? `You're on its branch, ${pull.head}: every commit you push lands in ${author}'s pull request. Keep their commits as they are (never force-push, rebase, or squash the branch), and leave the pull request's title and description to them.`
+      : `You're on a branch of your own made from theirs (${pull.head}): your work gets its own pull request, onto ${pull.head} rather than the base branch, and theirs changes only when they take it. Never push to ${pull.head}.`
+  return [
+    `This continues ${what}, opened by ${author} and worked on only by other people so far, not by you.`,
+    where,
+    `Before you change anything, read the pull request's description, its review comments and unresolved threads, and its CI checks (through the repo's source-control integration), and pick up from where they leave it. When you're done, tell ${author} what you changed.`,
+  ].join(" ")
 }
 
 export function describeStart(start: Start, prompt?: string): string {
@@ -679,7 +859,10 @@ export function describeStart(start: Start, prompt?: string): string {
   }
   const section = start.section === null ? "none" : `"${start.section}"`
   const promptPart = prompt ? ` prompt=${prompt}` : ""
-  return `START ${start.id} "${start.ticket.title}" name="${start.name}" branch=${start.branch} exact=${start.exact ? "yes" : "no"} section=${section} state=${state}${promptPart}`
+  const pullPart = start.pull
+    ? ` pr=${start.pull.number} pr-branch=${start.pullBranch ?? "stack"} pr-head=${start.pull.head}`
+    : ""
+  return `START ${start.id} "${start.ticket.title}" name="${start.name}" branch=${start.branch} exact=${start.exact ? "yes" : "no"} section=${section} state=${state}${pullPart}${promptPart}`
 }
 
 /** Untracked work in a new workspace, as `plan --title` decides it. */
@@ -973,14 +1156,21 @@ function compareBy(
  * ones whose title carries the blocker mark `mark` first, since they stop a
  * customer, then most urgent first, then the most recently filed). Issues every
  * key ties on keep the order they came in. One with open sub-issues is left
- * out (they're what gets worked on), and so is one with a pull request or a
- * workspace on its branch.
+ * out (they're what gets worked on), and so is one with a workspace on its
+ * branch or a pull request, unless with `teammatePrs` its pull requests are
+ * all teammates' (`teammatePulls`).
  */
 export function queue(
   issues: Assigned[],
   workspaces: Workspace[],
   mark?: string,
-  options: { linked?: boolean; order?: QueueOrderKey[] } = {},
+  options: {
+    linked?: boolean
+    order?: QueueOrderKey[]
+    /** Also list issues whose pull requests are all teammates' (`teammatePulls`). */
+    teammatePrs?: boolean
+    me?: Me
+  } = {},
 ): Assigned[] {
   const order = options.order ?? DEFAULT_QUEUE_ORDER
   return issues
@@ -988,7 +1178,9 @@ export function queue(
       (issue) =>
         (options.linked !== false || !issue.link) &&
         !issue.openSubIssues &&
-        (issue.pullRequests ?? []).length === 0 &&
+        ((issue.pullRequests ?? []).length === 0 ||
+          (options.teammatePrs === true &&
+            teammatePulls(issue, options.me, workspaces) !== undefined)) &&
         !workspaceOn(
           workspaces,
           issue.id,
@@ -1235,6 +1427,7 @@ export function describeTarget(target: Target): string {
 const SWITCHES = new Set([
   "all-repositories",
   "no-linked",
+  "no-teammate-prs",
   "section-by-rank",
   "no-section",
   "yes",
@@ -1287,12 +1480,67 @@ function namedRepositories(repositories: Repository[] = []): Repository[] {
   )
 }
 
+/**
+ * The person as `currentUser` read them, with the email their commits here
+ * carry (`git config user.email`) added; undefined when nothing was read.
+ */
+function whoAmI(me: Me | undefined): Me | undefined {
+  if (!me || typeof me !== "object") {
+    return undefined
+  }
+  const local = run("git", ["config", "user.email"]).stdout.trim()
+  const emails = [
+    ...(Array.isArray(me.emails) ? me.emails : []),
+    ...(local ? [local] : []),
+  ].filter((e) => typeof e === "string" && e.trim() !== "")
+  return { login: me.login ?? null, emails }
+}
+
+/** `--pr-branch`, else `tickets.teammatePrBranch`, else `stack`. */
+function pullBranchOf(args: Args): TeammatePrBranch {
+  const given = args.get("pr-branch")
+  if (given === undefined) {
+    return readRules(repoRoot()).teammatePrBranch ?? "stack"
+  }
+  if (!TEAMMATE_PR_BRANCHES.includes(given as never)) {
+    throw new UsageError("--pr-branch takes `stack` or `push`")
+  }
+  return given as TeammatePrBranch
+}
+
+/** The pull request `--pr <n>` names, among the one ticket's `pulls`. */
+function pullOf(args: Args, tickets: Ticket[]): Pull | undefined {
+  if (!args.has("pr")) {
+    if (args.has("pr-branch")) {
+      throw new UsageError("--pr-branch goes with --pr")
+    }
+    return undefined
+  }
+  const number = Number(String(args.get("pr")).replace(/^[#!]/, ""))
+  if (!Number.isInteger(number) || number <= 0) {
+    throw new UsageError("--pr takes a pull request's number")
+  }
+  if (tickets.length !== 1) {
+    throw new UsageError(
+      `--pr works off one ticket's pull request, and <file> has ${tickets.length}`,
+    )
+  }
+  const pull = (tickets[0].pulls ?? []).find((p) => p?.number === number)
+  if (!pull) {
+    throw new UsageError(
+      `#${number} isn't in ${tickets[0].id}'s "pulls": read it with the source-control prAuthors op and add it`,
+    )
+  }
+  return pull
+}
+
 function plan(args: Args): void {
   const file = requiredFlag(args, "input")
   const input = readJson<{
     tickets?: Ticket[]
     workspaces?: Workspace[]
     repositories?: Repository[]
+    me?: Me
   }>(file)
   const target = args.has("workspaces-repository")
     ? targetOf(
@@ -1302,9 +1550,11 @@ function plan(args: Args): void {
       )
     : undefined
   const elsewhere = target !== undefined && !target.here
-  const options = {
+  const pull = pullOf(args, input.tickets ?? [])
+  const options: StartOptions = {
     ...placement(args, target?.configRoot),
     otherRepository: elsewhere,
+    ...(pull ? { pull, pullBranch: pullBranchOf(args) } : {}),
   }
   const workspaces = [
     ...(input.workspaces ?? []),
@@ -1315,9 +1565,9 @@ function plan(args: Args): void {
   const prompts =
     args.get("prompts") ?? path.join(path.dirname(file), "prompts")
   if (args.has("title")) {
-    if (options.byRank || (input.tickets ?? []).length > 0) {
+    if (options.byRank || pull || (input.tickets ?? []).length > 0) {
       throw new UsageError(
-        "--title takes no tickets in --input and no --section-by-rank",
+        "--title takes no tickets in --input, no --section-by-rank, and no --pr",
       )
     }
     const title = requiredFlag(args, "title")
@@ -1336,15 +1586,30 @@ function plan(args: Args): void {
     console.log([...heading, describeUntracked(start, prompt)].join("\n"))
     return
   }
-  const lines = (input.tickets ?? []).map((ticket) => {
+  const me = whoAmI(input.me)
+  const lines = (input.tickets ?? []).flatMap((ticket) => {
     const start = planStart(ticket, workspaces, options)
     if (start.action !== "start") {
-      return describeStart(start)
+      return [describeStart(start)]
     }
     const prompt = path.join(prompts, `${start.id}.md`)
     fs.mkdirSync(prompts, { recursive: true })
-    fs.writeFileSync(prompt, agentPrompt(start.ticket))
-    return describeStart(start, prompt)
+    fs.writeFileSync(
+      prompt,
+      agentPrompt(start.ticket, start.pull, start.pullBranch),
+    )
+    // Without --pr, a teammate's pull requests on the issue, to offer.
+    const offered = start.pull
+      ? []
+      : (teammatePulls(
+          { ...ticket, title: ticket.title ?? "", url: ticket.url ?? "" },
+          me,
+          workspaces,
+        ) ?? [])
+    return [
+      describeStart(start, prompt),
+      ...offered.map((p) => describePull(start.id, p)),
+    ]
   })
   console.log([...heading, ...lines].join("\n"))
 }
@@ -1821,18 +2086,20 @@ function list(args: Args): void {
     issues?: Assigned[]
     workspaces?: Workspace[]
     repositories?: Repository[]
+    me?: Me
   }>(requiredFlag(args, "input"))
   const ranks = ranksOf(args)
   const rules = readRules(repoRoot())
-  const all = queue(
-    input.issues ?? [],
-    [...(input.workspaces ?? []), ...listWorktrees()],
-    rules.blockerMark,
-    {
-      linked: rules.queueLinked !== false && !args.has("no-linked"),
-      order: rules.queueOrder,
-    },
-  )
+  const workspaces = [...(input.workspaces ?? []), ...listWorktrees()]
+  const teammatePrs =
+    rules.queueTeammatePrs !== false && !args.has("no-teammate-prs")
+  const me = teammatePrs ? whoAmI(input.me) : undefined
+  const all = queue(input.issues ?? [], workspaces, rules.blockerMark, {
+    linked: rules.queueLinked !== false && !args.has("no-linked"),
+    order: rules.queueOrder,
+    teammatePrs,
+    me,
+  })
   const priorities = args.has("priority")
     ? parsePriorities(args.get("priority") as string, ranks)
     : undefined
@@ -1847,13 +2114,15 @@ function list(args: Args): void {
     .slice(0, limit)
   console.log(
     [
-      ...shown.map(
-        (issue) =>
-          describeTicket(issue, ranks, rules.blockerMark) +
+      ...shown.flatMap((issue) => [
+        describeTicket(issue, ranks, rules.blockerMark) +
           (repositories.length > 0
             ? describeRepository(pickRepository(issue, repositories, mapping))
             : ""),
-      ),
+        ...((issue.pullRequests ?? []).length > 0
+          ? (issue.pulls ?? []).map((p) => describePull(issue.id, p))
+          : []),
+      ]),
       `COUNT ${shown.length}`,
       `TOTAL ${all.length}`,
     ].join("\n"),
@@ -1945,7 +2214,7 @@ const USAGE = `Usage: work.ts <command>
 
   plan --input <file> [--section <name> | --section-by-rank | --no-section]
        [--workspaces-repository <name>] [--ranks <names>] [--prompts <dir>]
-       [--title "<title>" [--notes <file>]]
+       [--pr <n> [--pr-branch <stack|push>]] [--title "<title>" [--notes <file>]]
                   Decide each ticket in <file> ({"tickets": [...], "workspaces":
                   [...]}) against the open workspaces and this repo's git
                   worktrees. Writes nothing to any tracker. Prints one line each:
@@ -1953,8 +2222,24 @@ const USAGE = `Usage: work.ts <command>
                           section=<"name"|none> state=<move|keep> prompt=<file>
                     EXISTS <ID> workspace="<name>" branch=<branch>
                           branch-line=<add|keep> state=<move|keep>
-                    SKIP <ID> <not found|done|canceled>
-                  and writes each START's agent prompt to <file>. <name> is
+                    SKIP <ID> <not found|done|canceled|pr-merged #n|
+                          pr-closed #n|pr-fork #n>
+                    PR <ID> #<n> state=<...> work-off=<...> ... (as for list)
+                  and writes each START's agent prompt to <file>. A PR line
+                  follows a START for each pull request of a ticket's
+                  "pulls" (each as the source-control prAuthors op reads
+                  it) when they're all teammates' (as for list, by the
+                  top-level "me"), to offer working off one. With --pr
+                  <n>, the one ticket in <file> works off its pull request
+                  #<n> (one of its "pulls"), and its START line adds
+                    pr=<n> pr-branch=<stack|push> pr-head=<branch>
+                  pr-branch is --pr-branch, else the config's
+                  tickets.teammatePrBranch, else stack: a branch of the
+                  person's own made from <branch> (the workspace's base),
+                  or push: <branch> itself (exact=yes). The prompt says
+                  whose pull request it is and to read its description,
+                  reviews, and CI first. A merged, closed, or fork's pull
+                  request is SKIP pr-merged, pr-closed, or pr-fork. <name> is
                   the config's tickets.workspaceName filled in (default
                   "{id}: {title}"; also {priority}, {category} (a
                   ticket's "category" in <file>), {id:short} (the id's
@@ -2045,7 +2330,7 @@ const USAGE = `Usage: work.ts <command>
                   Add a "> Branch:" line on top of the description in <file>,
                   in place. Prints ADDED <file>, or UNCHANGED when it has one.
   list --input <file> [--priority <names>] [--limit <n>] [--ranks <names>]
-       [--no-linked]
+       [--no-linked] [--no-teammate-prs]
                   The tickets in <file> ({"issues": [...], "workspaces": [...],
                   "repositories": [...]}) with no work started yet, in the order to pick them up
                   (by the config's tickets.queueOrder, default its
@@ -2058,8 +2343,22 @@ const USAGE = `Usage: work.ts <command>
                            [blocker] [blocks-other-work] "<title>" <url>
                            [repo="<name>" from=<why> [here] | repo=?
                             [candidates="<names>"]]
+                  each followed, for a ticket with pull requests, by one
+                  line per pull request in its "pulls":
+                    PR <ID> #<n> state=<draft|open|approved|
+                           changes-requested|closed|merged>
+                           work-off=<yes|merged|closed|fork>
+                           author="<login>" updated=<date|unknown>
+                           head=<branch> "<title>" <url>
                   then COUNT <n> (printed) and TOTAL <n> (before --priority
-                  and --limit). With "repositories" (the workspaces
+                  and --limit). A ticket with pull requests is listed only
+                  when they're all teammates': "pulls" holds one per
+                  "pullRequests" entry, and none was opened by or has a
+                  commit from the top-level "me" ({"login", "emails"}, the
+                  source-control currentUser op's, plus git config
+                  user.email) or has a workspace on its head branch. Not
+                  with --no-teammate-prs or the config's
+                  tickets.queueTeammatePrs false. With "repositories" (the workspaces
                   integration's, each {"name", "remote", "path", "current"}),
                   each line ends with the one its work lands in: the one
                   repository it names (from=named), else the one the

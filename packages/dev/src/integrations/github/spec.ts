@@ -13,6 +13,13 @@ const STACK_LEASE = "stackLease"
 const PR_JSON =
   "number,url,title,body,state,isDraft,baseRefName,headRefName,additions,deletions,changedFiles"
 
+// How prAuthors reads a pull request and its commits' authors.
+const PR_AUTHORS =
+  "`state` lowercased (`MERGED` is merged), `isDraft` as `draft`, `reviewDecision` as `review` (`APPROVED` approved, `CHANGES_REQUESTED` changes-requested, `REVIEW_REQUIRED` pending, empty null), `headRefName` as `head`, `isCrossRepository` as `fork`, `author.login` as `author`, and each commit's `authors` (every one, co-authors included) as `commits`, each with its `login` (null when GitHub can't tie it to an account), `email`, and `name`"
+
+const AUTHORS_QUERY =
+  "query($owner: String!, $repo: String!, $n: Int!, $after: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $n) { number url title state isDraft reviewDecision updatedAt headRefName isCrossRepository author { login } commits(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { commit { authors(first: 10) { nodes { name email user { login } } } } } } } } }"
+
 // How codeScanningAlerts reads each alert of the REST list.
 const ALERTS =
   "each alert's `rule` is its `rule.id`, `severity` its `rule.security_severity_level` (else `rule.severity`), `tool` its `tool.name`, `path` and `line` its `most_recent_instance.location.path` and `.start_line`, `message` its `most_recent_instance.message.text`, and `url` its `html_url`. A 403 or 404 (code scanning off, or no access to it) is an error, not an empty list"
@@ -170,6 +177,16 @@ export const github: IntegrationSpec = {
         mcp: "The GitHub MCP's pull request read tool (`pull_request_read` with `method: get_commits`) for {owner}/{repo} #<N>, each message's first line",
         cli: "`gh pr view <N> --repo {owner}/{repo} --json commits -q '.commits[].messageHeadline'`",
         api: `${API}/pulls/<N>/commits?per_page=100"\`, each \`commit.message\`'s first line`,
+      },
+      prAuthors: {
+        cli: `\`gh pr view <N> --repo {owner}/{repo} --json number,url,title,state,isDraft,reviewDecision,updatedAt,headRefName,isCrossRepository,author,commits\`: ${PR_AUTHORS}`,
+        api: `${GRAPHQL} with JSON \`query\` \`${AUTHORS_QUERY}\` and \`variables\` \`{"owner": "{owner}", "repo": "{repo}", "n": <N>}\` (add \`"after": <endCursor>\` for the next page of commits): ${PR_AUTHORS}`,
+        mcp: "The GitHub MCP's pull request read tool for {owner}/{repo} #<N> (`method: get`, then `method: get_commits`, every page): `state` `closed` with `merged` true is merged, `draft`, `updated_at`, `head.ref` as `head`, `fork` when `head.repo.full_name` isn't {owner}/{repo}, `user.login` as `author`, and each commit's `author.login` (null when `author` is null), `commit.author.email`, and `commit.author.name`. It has no review decision: `review` is null",
+      },
+      currentUser: {
+        cli: "`gh api user --jq '[.login, .id, .email // empty] | @tsv'`: `login`, and in `emails` the public email when it has one and `<id>+<login>@users.noreply.github.com`, the address GitHub gives commits made on its site; add each address of `gh api user/emails --jq '.[].email'` when that works (it needs the `user:email` scope: when it fails, go on without them)",
+        api: '`curl -fsSL -H "Authorization: Bearer {token}" https://api.github.com/user`, read as the CLI variant says, with `https://api.github.com/user/emails` for the rest when it works',
+        mcp: "The GitHub MCP's `get_me`: its `login`, and in `emails` its `email` when set and `<id>+<login>@users.noreply.github.com`",
       },
       prCreate: {
         mcp: "The GitHub MCP's `create_pull_request` for {owner}/{repo} with `head` the checked-out branch, `base: <base>`, `title: <title>`, `body` the contents of <body-file>, and `draft: true`",

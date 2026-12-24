@@ -82,6 +82,10 @@ const THREADS =
 const MR_FIELDS =
   "`iid`, `web_url`, `title`, `description`, `state`, `draft`, `target_branch`, `source_branch`, `changes_count`; count additions and deletions from the diff"
 
+// How prAuthors reads a merge request, its approvals, and its commits.
+const MR_AUTHORS =
+  "`iid` as `number`, `web_url` as `url`, `title`, `state` (`opened` is open, `merged` merged, anything else closed), `draft`, `review` approved when the approvals' `approved` is true, else pending, `updated_at` as `updatedAt`, `source_branch` as `head`, `fork` when `source_project_id` isn't `target_project_id`, `author.username` as `author`, and each commit with `login` null (GitLab gives commits no account), `author_email` as `email`, and `author_name` as `name`"
+
 export const gitlab: IntegrationSpec = {
   path: "integrations.gitlab",
   name: "GitLab",
@@ -152,6 +156,14 @@ export const gitlab: IntegrationSpec = {
         mcp: "The GitLab MCP's merge request commits tool for project `{project}` !<N>, each commit's `title`",
         cli: "`glab api projects/{project:encoded}/merge_requests/<N>/commits --hostname {host|gitlab.com} --paginate`, each commit's `title`",
         api: `${API}/merge_requests/<N>/commits?per_page=100"\`, each commit's \`title\``,
+      },
+      prAuthors: {
+        cli: `\`glab api projects/{project:encoded}/merge_requests/<N> --hostname {host|gitlab.com}\`, \`glab api projects/{project:encoded}/merge_requests/<N>/approvals --hostname {host|gitlab.com}\`, and \`glab api projects/{project:encoded}/merge_requests/<N>/commits --hostname {host|gitlab.com} --paginate\`: ${MR_AUTHORS}`,
+        api: `${API}/merge_requests/<N>"\`, ${API}/merge_requests/<N>/approvals"\`, and ${API}/merge_requests/<N>/commits?per_page=100"\` (following \`page\` while a page is full): ${MR_AUTHORS}`,
+      },
+      currentUser: {
+        cli: "`glab api user --hostname {host|gitlab.com}`: `username` as `login`, and in `emails` its `email`, `public_email`, and `commit_email`, each when set",
+        api: '`curl -fsSL -H "PRIVATE-TOKEN: {token}" "https://{host|gitlab.com}/api/v4/user"`, read as the CLI variant says',
       },
       prCreate: {
         mcp: "The GitLab MCP's create merge request tool for project `{project}`: source branch the checked-out branch, target `<base>`, title `Draft: <title>`, description the contents of <body-file>",
