@@ -1,6 +1,6 @@
 ---
 name: __FRONT_END_PLUGIN__-start-ticket-queue
-description: "Go through your open issues that have no pull request or workspace yet, in the team's order (customer blockers, then most urgent, by default), and start, skip, or close each one. Usage: /__FRONT_END_PLUGIN__-start-ticket-queue [--priority <ranks>] [--limit <n>] [--section <name> | --section-by-rank] [--workspaces <entry>] [help]"
+description: "Go through your open issues that have no pull request or workspace yet, or only a teammate's pull request, in the team's order (customer blockers, then most urgent, by default), and start, skip, or close each one, or work off the teammate's pull request. Usage: /__FRONT_END_PLUGIN__-start-ticket-queue [--priority <ranks>] [--limit <n>] [--section <name> | --section-by-rank] [--workspaces <entry>] [--no-linked] [--no-teammate-prs] [help]"
 ---
 
 <!-- Generated: sends /__FRONT_END_PLUGIN__-start-ticket-queue to the start-ticket-queue flow in dev-flows-base. Do not edit by hand. -->

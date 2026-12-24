@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -8,6 +8,8 @@ import {
   type Assigned,
   agentPrompt,
   branchFor,
+  branchOffPull,
+  describePull,
   describeRefresh,
   describeRepository,
   describeReuse,
@@ -18,10 +20,12 @@ import {
   findRepository,
   followsTemplate,
   gitWorktrees,
+  isMine,
   issuesOf,
   main,
   namedPaths,
   namesTicket,
+  type Pull,
   parsePriorities,
   pickRepository,
   planNames,
@@ -30,6 +34,7 @@ import {
   planSections,
   planStart,
   planUntracked,
+  pullState,
   queue,
   type Repository,
   refreshName,
@@ -38,8 +43,10 @@ import {
   slugify,
   type Ticket,
   takeLock,
+  teammatePulls,
   untrackedPrompt,
   type Workspace,
+  workOff,
   workspaceName,
 } from "./work.ts"
 
@@ -1929,5 +1936,398 @@ describe("the open lock", () => {
     expect(cli(["unlock", "--token", "nope"])).toBe("NOT-HELD\n")
     expect(cli(["unlock", "--token", token])).toBe("UNLOCKED\n")
     expect(cli(["unlock", "--token", token])).toBe("NOT-HELD\n")
+  })
+})
+
+describe("a teammate's pull request", () => {
+  const pull = (overrides: Partial<Pull> = {}): Pull => ({
+    number: 31,
+    url: "https://host/acme/web/pull/31",
+    title: "Fix the login redirect",
+    state: "open",
+    draft: false,
+    review: "approved",
+    updatedAt: "2026-12-20T10:00:00Z",
+    head: "alice/eng-12-fix-the-login-redirect",
+    fork: false,
+    author: "alice",
+    commits: [{ login: "alice", email: "alice@acme.dev", name: "Alice" }],
+    ...overrides,
+  })
+  const me = { login: "sam", emails: ["sam@acme.dev"] }
+  const withPull = (p: Pull = pull(), overrides: Partial<Assigned> = {}) =>
+    assigned("ENG-12", {
+      pullRequests: [p.url ?? ""],
+      pulls: [p],
+      ...overrides,
+    })
+
+  it("is the person's when they opened it or authored a commit, by login or email", () => {
+    expect(isMine(pull(), me)).toBe(false)
+    expect(isMine(pull({ author: "Sam" }), me)).toBe(true)
+    expect(
+      isMine(
+        pull({ commits: [{ login: null, email: "SAM@acme.dev", name: "S" }] }),
+        me,
+      ),
+    ).toBe(true)
+    expect(isMine(pull({ commits: [{ login: "sam", email: null }] }), me)).toBe(
+      true,
+    )
+  })
+
+  it("lists an issue whose pull requests are all a teammate's, only when asked", () => {
+    const issues = [withPull(), assigned("ENG-5")]
+    expect(queue(issues, []).map((i) => i.id)).toEqual(["ENG-5"])
+    expect(
+      queue(issues, [], undefined, { teammatePrs: true, me }).map((i) => i.id),
+    ).toEqual(["ENG-12", "ENG-5"])
+  })
+
+  it("keeps out the person's own work in flight, and what it can't tell", () => {
+    const keptOut = (issue: Assigned, who: typeof me | undefined) =>
+      queue([issue], [], undefined, { teammatePrs: true, me: who }).length === 0
+    // A commit of theirs on it.
+    expect(
+      keptOut(
+        withPull(
+          pull({
+            commits: [
+              { login: "alice", email: "alice@acme.dev" },
+              { login: null, email: "sam@acme.dev" },
+            ],
+          }),
+        ),
+        me,
+      ),
+    ).toBe(true)
+    // A workspace of theirs on its branch.
+    expect(
+      queue([withPull()], [{ branch: pull().head }], undefined, {
+        teammatePrs: true,
+        me,
+      }),
+    ).toEqual([])
+    // One of two pull requests unread.
+    expect(
+      keptOut(
+        withPull(pull(), { pullRequests: ["a", "b"], pulls: [pull()] }),
+        me,
+      ),
+    ).toBe(true)
+    // No one to compare with.
+    expect(keptOut(withPull(), undefined)).toBe(true)
+    expect(keptOut(withPull(), { login: "", emails: [] })).toBe(true)
+    expect(teammatePulls(withPull(), me, [])).toEqual([pull()])
+  })
+
+  it("says where it stands and whether work can go off it", () => {
+    expect(pullState(pull())).toBe("approved")
+    expect(pullState(pull({ draft: true }))).toBe("draft")
+    expect(pullState(pull({ review: "pending" }))).toBe("open")
+    expect(pullState(pull({ state: "merged" }))).toBe("merged")
+    expect(workOff(pull())).toBe("yes")
+    expect(workOff(pull({ fork: true }))).toBe("fork")
+    expect(workOff(pull({ state: "closed" }))).toBe("closed")
+    expect(workOff(pull({ state: "merged", fork: true }))).toBe("merged")
+    expect(describePull("ENG-12", pull({ draft: true }))).toBe(
+      'PR ENG-12 #31 state=draft work-off=yes author="alice" updated=2026-12-20 head=alice/eng-12-fix-the-login-redirect "Fix the login redirect" https://host/acme/web/pull/31',
+    )
+  })
+
+  it("stacks on their branch by default, or pushes to it when told", () => {
+    const stacked = planStart(ticket(), [], { section: null, pull: pull() })
+    // Theirs ends the same way, so a prefix could make the two one branch.
+    expect(stacked).toMatchObject({
+      action: "start",
+      branch: "eng-12-fix-the-login-redirect-stacked",
+      exact: false,
+      pullBranch: "stack",
+    })
+    expect(describeStart(stacked)).toContain(
+      "pr=31 pr-branch=stack pr-head=alice/eng-12-fix-the-login-redirect",
+    )
+    const pushed = planStart(ticket(), [], {
+      section: null,
+      pull: pull(),
+      pullBranch: "push",
+    })
+    expect(pushed).toMatchObject({
+      action: "start",
+      branch: "alice/eng-12-fix-the-login-redirect",
+      exact: true,
+    })
+    // A workspace already on their branch is that work.
+    expect(
+      planStart(ticket(), [{ name: "w", branch: pull().head }], {
+        pull: pull(),
+        pullBranch: "push",
+      }).action,
+    ).toBe("exists")
+  })
+
+  it("never stacks on a branch that could be taken for theirs", () => {
+    // Their sync wrote their branch into the issue's branch line.
+    const anchored = ticket({
+      description: "> Branch: `alice/eng-12-fix-the-login-redirect`\n\nBody",
+    })
+    expect(branchOffPull(anchored, pull(), "stack").branch).toBe(
+      "eng-12-fix-the-login-redirect-stacked",
+    )
+    expect(
+      branchOffPull(ticket({ branchName: null }), pull({ head: "x" }), "stack"),
+    ).toEqual({ branch: "eng-12-fix-the-login-redirect", exact: false })
+  })
+
+  it("refuses a merged, closed, or fork's pull request", () => {
+    for (const [p, reason] of [
+      [pull({ state: "merged" }), "pr-merged #31"],
+      [pull({ state: "closed" }), "pr-closed #31"],
+      [pull({ fork: true }), "pr-fork #31"],
+    ] as const) {
+      expect(planStart(ticket(), [], { pull: p })).toEqual({
+        action: "skip",
+        id: "ENG-12",
+        reason,
+      })
+    }
+  })
+
+  it("tells the agent whose pull request it continues, and to read it first", () => {
+    const stacked = agentPrompt(ticket({ description: "Body" }), pull())
+    expect(stacked).toContain(
+      'This continues pull request #31 "Fix the login redirect" (https://host/acme/web/pull/31), opened by alice and worked on only by other people so far, not by you.',
+    )
+    expect(stacked).toContain(
+      "onto alice/eng-12-fix-the-login-redirect rather than the base branch",
+    )
+    expect(stacked).toContain(
+      "read the pull request's description, its review comments and unresolved threads, and its CI checks",
+    )
+    expect(stacked).toMatch(/not by you\..*\n\nBody\n$/s)
+    expect(agentPrompt(ticket(), pull(), "push")).toContain(
+      "every commit you push lands in alice's pull request",
+    )
+  })
+
+  describe("through work.ts", () => {
+    let dir: string
+    afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+    function setUp(tickets: object = {}): (args: string[]) => string {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-pr-"))
+      execFileSync("git", ["-C", dir, "init", "-q", "-b", "main"])
+      execFileSync("git", ["-C", dir, "config", "user.email", "sam@acme.dev"])
+      execFileSync("git", ["-C", dir, "config", "user.name", "Sam"])
+      fs.mkdirSync(path.join(dir, ".agent-flows"))
+      fs.writeFileSync(
+        path.join(dir, ".agent-flows", "config.json"),
+        JSON.stringify({ version: 2, repo: { baseBranch: "main" }, tickets }),
+      )
+      return (args) => {
+        const result = spawnSync(
+          "node",
+          [path.join(import.meta.dirname, "work.ts"), ...args],
+          { cwd: dir, encoding: "utf8" },
+        )
+        return result.status === 0
+          ? result.stdout
+          : `exit ${result.status}: ${result.stderr}`
+      }
+    }
+
+    const issues = (mine: boolean) => ({
+      issues: [
+        withPull(
+          mine
+            ? pull({ commits: [{ login: null, email: "sam@acme.dev" }] })
+            : pull(),
+        ),
+      ],
+      me: { login: "sam", emails: [] },
+    })
+
+    it("lists the issue with its PR line, unless the config or a flag says not to", () => {
+      let cli = setUp()
+      fs.writeFileSync(
+        path.join(dir, "issues.json"),
+        JSON.stringify(issues(false)),
+      )
+      expect(cli(["list", "--input", "issues.json"])).toBe(
+        [
+          'TICKET ENG-12 "Medium" due=none filed=unknown "ENG-12" https://tracker/ENG-12',
+          'PR ENG-12 #31 state=approved work-off=yes author="alice" updated=2026-12-20 head=alice/eng-12-fix-the-login-redirect "Fix the login redirect" https://host/acme/web/pull/31',
+          "COUNT 1",
+          "TOTAL 1",
+          "",
+        ].join("\n"),
+      )
+      expect(cli(["list", "--input", "issues.json", "--no-teammate-prs"])).toBe(
+        "COUNT 0\nTOTAL 0\n",
+      )
+      // A commit made with this checkout's git email is the person's.
+      fs.writeFileSync(
+        path.join(dir, "issues.json"),
+        JSON.stringify(issues(true)),
+      )
+      expect(cli(["list", "--input", "issues.json"])).toBe("COUNT 0\nTOTAL 0\n")
+      fs.rmSync(dir, { recursive: true, force: true })
+      cli = setUp({ queueTeammatePrs: false })
+      fs.writeFileSync(
+        path.join(dir, "issues.json"),
+        JSON.stringify(issues(false)),
+      )
+      expect(cli(["list", "--input", "issues.json"])).toBe("COUNT 0\nTOTAL 0\n")
+    })
+
+    it("counts their branch as the person's when a local copy has unpushed commits", () => {
+      const cli = setUp()
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" })
+      const head = pull().head ?? ""
+      // Their branch, fetched from origin: nothing of the person's on it.
+      const origin = `${dir}-origin.git`
+      execFileSync("git", ["init", "-q", "--bare", origin])
+      git("commit", "-q", "--allow-empty", "-m", "init")
+      git("remote", "add", "origin", origin)
+      git("branch", head)
+      git("push", "-q", "origin", "main", head)
+      fs.writeFileSync(
+        path.join(dir, "issues.json"),
+        JSON.stringify(issues(false)),
+      )
+      expect(cli(["list", "--input", "issues.json"])).toContain("\nPR ENG-12")
+      // A commit on it that no remote has, with nothing checked out on it.
+      git("checkout", "-q", head)
+      git("commit", "-q", "--allow-empty", "-m", "mine")
+      git("checkout", "-q", "main")
+      expect(cli(["list", "--input", "issues.json"])).toBe("COUNT 0\nTOTAL 0\n")
+      // start-work offers it no more than the queue does.
+      fs.writeFileSync(
+        path.join(dir, "start.json"),
+        JSON.stringify({
+          tickets: [ticket({ pullRequests: ["u"], pulls: [pull()] })],
+          me: { login: "sam" },
+        }),
+      )
+      expect(
+        cli(["plan", "--input", "start.json", "--no-section"]),
+      ).not.toContain("\nPR ")
+      fs.rmSync(origin, { recursive: true, force: true })
+    })
+
+    it("counts a git worktree of another repository with a checkout here", () => {
+      const cli = setUp()
+      const other = `${dir}-web`
+      execFileSync("git", ["init", "-q", "-b", "main", other])
+      execFileSync("git", [
+        "-C",
+        other,
+        "-c",
+        "user.name=Sam",
+        "-c",
+        "user.email=sam@acme.dev",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "init",
+      ])
+      const input = (worktree: boolean) => {
+        if (worktree) {
+          execFileSync("git", [
+            "-C",
+            other,
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            pull().head ?? "",
+            `${other}-wt`,
+          ])
+        }
+        fs.writeFileSync(
+          path.join(dir, "issues.json"),
+          JSON.stringify({
+            ...issues(false),
+            repositories: [
+              { name: "here", path: dir, current: true },
+              { name: "web", path: other, current: false },
+            ],
+          }),
+        )
+        return cli(["list", "--input", "issues.json"])
+      }
+      try {
+        expect(input(false)).toContain("\nPR ENG-12")
+        expect(input(true)).toBe("COUNT 0\nTOTAL 0\n")
+      } finally {
+        for (const at of [other, `${other}-wt`]) {
+          fs.rmSync(at, { recursive: true, force: true })
+        }
+      }
+    })
+
+    it("plans work off the pull request, by the config's tickets.teammatePrBranch", () => {
+      const cli = setUp({ teammatePrBranch: "push" })
+      fs.writeFileSync(
+        path.join(dir, "start.json"),
+        JSON.stringify({
+          tickets: [
+            ticket({ pullRequests: [pull().url ?? ""], pulls: [pull()] }),
+          ],
+          me: { login: "sam" },
+        }),
+      )
+      // Without --pr, the START is fresh and the pull request is offered.
+      const fresh = cli(["plan", "--input", "start.json", "--no-section"])
+      expect(fresh).toMatch(
+        /^START ENG-12 .* branch=eng-12-fix-the-login-redirect exact=no /,
+      )
+      expect(fresh).toContain("\nPR ENG-12 #31 state=approved work-off=yes")
+      const pushed = cli([
+        "plan",
+        "--input",
+        "start.json",
+        "--no-section",
+        "--pr",
+        "31",
+      ])
+      expect(pushed).toContain(
+        "branch=alice/eng-12-fix-the-login-redirect exact=yes section=none state=move pr=31 pr-branch=push pr-head=alice/eng-12-fix-the-login-redirect",
+      )
+      expect(pushed).not.toContain("\nPR ")
+      expect(
+        fs.readFileSync(path.join(dir, "prompts", "ENG-12.md"), "utf8"),
+      ).toContain("lands in alice's pull request")
+      expect(
+        cli([
+          "plan",
+          "--input",
+          "start.json",
+          "--pr",
+          "#31",
+          "--pr-branch",
+          "stack",
+        ]),
+      ).toContain("pr-branch=stack")
+      expect(cli(["plan", "--input", "start.json", "--pr", "7"])).toMatch(
+        /^exit 2: .*#7 isn't in ENG-12's "pulls"/,
+      )
+      expect(
+        cli([
+          "plan",
+          "--input",
+          "start.json",
+          "--pr",
+          "31",
+          "--pr-branch",
+          "x",
+        ]),
+      ).toMatch(/^exit 2: .*--pr-branch takes/)
+      expect(
+        cli(["plan", "--input", "start.json", "--pr-branch", "push"]),
+      ).toMatch(/^exit 2: .*--pr-branch goes with --pr/)
+    })
   })
 })
