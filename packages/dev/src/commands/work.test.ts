@@ -69,11 +69,11 @@ describe("planStart", () => {
       action: "start",
       branch: "eng-12-fix-the-login-redirect",
       exact: false,
-      section: null,
+      section: "High",
       move: true,
     })
     expect(describeStart(start, "/p/ENG-12.md")).toBe(
-      'START ENG-12 "Fix the login redirect" name="ENG-12: Fix the login redirect" branch=eng-12-fix-the-login-redirect exact=no section=none state=move prompt=/p/ENG-12.md',
+      'START ENG-12 "Fix the login redirect" name="ENG-12: Fix the login redirect" branch=eng-12-fix-the-login-redirect exact=no section="High" state=move prompt=/p/ENG-12.md',
     )
   })
 
@@ -191,11 +191,11 @@ describe("planStart", () => {
     )
   })
 
-  it("places a workspace by flag, by rank, or beside the current one", () => {
+  it("places a workspace by flag, else in its priority's section", () => {
     const current: Workspace[] = [
       { branch: "main", section: "P1", current: true },
     ]
-    expect(planStart(ticket(), current)).toMatchObject({ section: "P1" })
+    expect(planStart(ticket(), current)).toMatchObject({ section: "High" })
     expect(planStart(ticket(), current, { section: null })).toMatchObject({
       section: null,
     })
@@ -204,30 +204,54 @@ describe("planStart", () => {
     })
     expect(
       planStart(ticket(), current, {
-        byRank: true,
         ranks: ["Urgent", "P0", "P1", "P2", "Audit"],
       }),
     ).toMatchObject({ section: "P0" })
+  })
+
+  it("files an issue with no priority only when asked, or the team named that rank", () => {
+    const none = ticket({ priority: "none" })
+    expect(planStart(none, [])).toMatchObject({ section: null })
+    expect(
+      planStart(none, [], { ranks: ["Urgent", "P0", "P1", "P2", "Audit"] }),
+    ).toMatchObject({ section: "Audit" })
     expect(
       planStart(ticket({ priority: "none" }), [], { byRank: true }),
     ).toMatchObject({ section: "No priority" })
   })
 
-  it("puts a workspace in another repository in no section unless a flag says", () => {
+  it("uses the section already there for a priority, however it's written", () => {
+    const ranks = ["Urgent", "P0", "P1", "P2", "Audit"]
+    const section = (sections: string[], given?: string) => {
+      const start = planStart(ticket(), [], { ranks, sections, section: given })
+      return start.action === "start" ? start.section : undefined
+    }
+    for (const same of [
+      ...["p0", "P-0", "[P0]", "🔥 P0", "High", "high priority"],
+      ...["Priority: P0", "P0 - High", "High (P0)", "P0 / High priority"],
+    ]) {
+      expect(section(["Bugs", same])).toBe(same)
+    }
+    for (const other of ["P1", "P00", "High touch", "P0 bugs", "Priority"]) {
+      expect(section([other])).toBe("P0")
+    }
+    expect(section(["High", "🔥 P0", "p0"])).toBe("p0")
+    // A name with nothing but an emoji matches only itself.
+    expect(section(["🔥"])).toBe("P0")
+    expect(section(["🐛 bugs"], "Bugs")).toBe("🐛 bugs")
+    expect(section(["High"], "P0")).toBe("P0")
+  })
+
+  it("puts a workspace in another repository in its priority's section too", () => {
     const current: Workspace[] = [
       { branch: "main", section: "P1", current: true },
     ]
     expect(
       planStart(ticket(), current, { otherRepository: true }),
-    ).toMatchObject({
-      section: null,
-    })
+    ).toMatchObject({ section: "High" })
     expect(
       planStart(ticket(), current, { otherRepository: true, section: "Bugs" }),
     ).toMatchObject({ section: "Bugs" })
-    expect(
-      planStart(ticket(), current, { otherRepository: true, byRank: true }),
-    ).toMatchObject({ section: "High" })
   })
 })
 
@@ -1267,6 +1291,19 @@ describe("planSections", () => {
     ).toMatchObject({ section: "urgent" })
   })
 
+  it("moves to the section already there, in the workspace's own repository", () => {
+    const out = plan([
+      row("a", "🔥 P0"),
+      row("b", "Urgent!"),
+      { ...row("c", "P0"), repository: "web" },
+    ])
+    expect(out.move.map((m) => [m.id, m.section])).toEqual([
+      ["a", "Urgent!"],
+      ["c", "Urgent"],
+    ])
+    expect(out.keep).toBe(1)
+  })
+
   it("reads only the issues of workspaces in a priority's section", () => {
     expect(plan([row("a", "Bugs")], []).read).toEqual([])
     expect(plan([row("a", "P0"), row("b", "P1")], []).read).toEqual(["ENG-12"])
@@ -1405,18 +1442,18 @@ describe("work.ts", () => {
     const api = repo("api", API)
     const web = repo("web", WEB)
     const into = ["--workspaces-repository", "web-app"]
-    const [line, start] = planInto(api, web, ...into, "--section-by-rank")
+    const [line, start] = planInto(api, web, ...into)
     expect(line).toBe(`REPOSITORY "Web" path="${web}" config=own base=develop`)
     expect(start).toContain('name="[S1] 12 Fix the login redirect"')
     expect(start).toContain('section="S1"')
-    // Its sections aren't this one's, and --ranks still wins.
+    // --ranks still wins.
     const [, ranked] = planInto(api, web, ...into, "--ranks", "A,B,C,D,E")
     expect(ranked).toContain('name="[B] 12 Fix the login redirect"')
-    expect(ranked).toContain("section=none")
+    expect(ranked).toContain('section="B"')
     // Without the flag, this repository's config, and no REPOSITORY line.
     const [own] = planInto(api, web)
     expect(own).toContain('name="api P0: Fix the login redirect"')
-    expect(own).toContain('section="Here"')
+    expect(own).toContain('section="P0"')
   })
 
   it("applies this machine's override in the other repository", () => {
@@ -1450,7 +1487,7 @@ describe("work.ts", () => {
       expect(line).toContain("config=this base=default reason=")
       expect(line).toContain(reason)
       expect(start).toContain('name="api P0: Fix the login redirect"')
-      expect(start).toContain("section=none")
+      expect(start).toContain('section="P0"')
     }
   })
 
@@ -1470,7 +1507,7 @@ describe("work.ts", () => {
     expect(line).toBe(
       `REPOSITORY "api" path="${api}" config=own base=trunk here`,
     )
-    expect(start).toContain('section="Here"')
+    expect(start).toContain('section="P0"')
   })
 
   it("finds an issue already open in the other repository's worktrees", () => {
@@ -1505,21 +1542,24 @@ describe("work.ts", () => {
     ).toThrow("more than one repository is")
   })
 
-  it("takes --workspaces-repository as no section in the other repository", () => {
+  it("files by priority here and with --workspaces-repository", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
     const input = path.join(dir, "start.json")
     fs.writeFileSync(
       input,
       JSON.stringify({
         tickets: [ticket()],
-        workspaces: [{ branch: "main", section: "P1", current: true }],
+        workspaces: [
+          { branch: "main", section: "high!", current: true },
+          { branch: "x", section: "High priority", repository: "web" },
+        ],
       }),
     )
-    expect(capture(["plan", "--input", input])).toContain('section="P1"')
+    expect(capture(["plan", "--input", input])).toContain('section="high!"')
     expect(
       capture(["plan", "--input", input, "--workspaces-repository", "web"]),
     ).toMatch(
-      /^REPOSITORY "web" path=none config=this base=default reason=.*\nSTART .* section=none/,
+      /^REPOSITORY "web" path=none config=this base=default reason=.*\nSTART .* section="High priority"/,
     )
   })
 
@@ -1566,6 +1606,14 @@ describe("work.ts", () => {
     expect(withConfig({ moveWorkspaceSection: false })).toBe(keep)
     expect(withConfig({ moveWorkspaceSection: true })).toContain(
       'section="high"',
+    )
+    const given = JSON.parse(fs.readFileSync(input, "utf8"))
+    fs.writeFileSync(
+      input,
+      JSON.stringify({ ...given, sections: ["low", "High priority"] }),
+    )
+    expect(withConfig({ moveWorkspaceSection: true })).toContain(
+      'section="High priority"',
     )
   })
 
@@ -1738,16 +1786,13 @@ describe("work.ts", () => {
     expect(cli(["list", "--input", "issues.json", "--priority", "p1"])).toBe(
       'TICKET ENG-2 "P1" due=none filed=unknown "ENG-2" https://tracker/ENG-2\nCOUNT 1\nTOTAL 2\n',
     )
-    expect(
-      cli(["plan", "--input", "start.json", "--section-by-rank"]),
-    ).toContain('section="P0"')
+    expect(cli(["plan", "--input", "start.json"])).toContain('section="P0"')
     // --ranks still wins over the config.
     expect(
       cli([
         "plan",
         "--input",
         "start.json",
-        "--section-by-rank",
         "--ranks",
         "Now,Next,Soon,Later,Someday",
       ]),

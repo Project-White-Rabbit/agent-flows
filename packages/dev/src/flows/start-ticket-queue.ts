@@ -32,7 +32,7 @@ export const startTicketQueueFlow: Flow = devKit.defineFlow({
     description:
       "Go through your open issues that have no pull request or workspace yet, in the team's order (customer blockers, then most urgent, by default), and start, skip, or close each one.",
     argumentHint:
-      "[--priority <ranks>] [--limit <n>] [--section <name> | --section-by-rank] [--workspaces <entry>] [help]",
+      "[--priority <ranks>] [--limit <n>] [--section <name> | --section-by-rank | --no-section] [--workspaces <entry>] [help]",
   },
   commands: DEV_COMMANDS.defineCommands({
     hooks: HOOKS_COMMAND,
@@ -70,7 +70,7 @@ export const startTicketQueueFlow: Flow = devKit.defineFlow({
 
 \`\`\`
 {{cmd}}start-ticket-queue  [--priority <ranks>] [--limit <n>]
-                              [--section <name> | --section-by-rank]
+                              [--section <name> | --section-by-rank | --no-section]
                               [--workspaces <entry>] [help]
 
 Goes through your open issues that have no pull request, workspace, or git
@@ -93,10 +93,12 @@ An issue with open sub-issues is left out: its sub-issues are the work.
 --priority <ranks>: only these priorities: urgent, high, medium, low, none,
   or the names the config's tickets.ranks gives them (--priority urgent,p0)
 --limit <n>: only the first n issues, after --priority
---section <name>: puts started workspaces in that sidebar section; without
-  it they go in no section
---section-by-rank: puts each started workspace in the section named after
-  its issue's priority, making it when there is none yet
+Each started workspace goes in the sidebar section named after its issue's
+priority, made when there is none yet. To put them elsewhere:
+--section <name>: puts them all in that section
+--section-by-rank: the default, and an issue with no priority goes in a
+  section of its own too (No priority), rather than in none
+--no-section: puts them in no section
 --workspaces <entry>: opens them with that workspaces integration (its
   instance or integration name), when the repo configured more than one
 \`\`\``,
@@ -107,7 +109,7 @@ An issue with open sub-issues is left out: its sub-issues are the work.
           kind: "action",
           title: "List the issues",
           commandCalls: ["configure", "work"],
-          body: `1. **Flags.** Take \`--priority <ranks>\`, \`--limit <n>\`, \`--section <name>\`, \`--section-by-rank\`, and \`--workspaces <entry>\` out of \`{{argsToken}}\`. ${UNKNOWN_FLAGS} Read plain words the same way: "only urgent and P0" is \`--priority urgent,p0\`, "just 5" or "top 5" is \`--limit 5\`, "sort them into sections by priority" is \`--section-by-rank\`. When both \`--section-by-rank\` and \`--section\` are given, \`--section-by-rank\` wins: say once that \`--section\` is ignored.
+          body: `1. **Flags.** Take \`--priority <ranks>\`, \`--limit <n>\`, \`--section <name>\`, \`--section-by-rank\`, \`--no-section\`, and \`--workspaces <entry>\` out of \`{{argsToken}}\`. ${UNKNOWN_FLAGS} Read plain words the same way: "only urgent and P0" is \`--priority urgent,p0\`, "just 5" or "top 5" is \`--limit 5\`, "don't put them in sections" is \`--no-section\`. "Sort them into sections by priority" needs no flag: that's the default. When more than one of the three section flags is there, say only one can be given, and stop.
 2. **Integrations.** \`{{command:configure}} integrations issueTracker workspaces\`. ${REQUIRE_CONFIG} ${USE_INTEGRATIONS} Closing an issue needs its entry at \`level\` \`track\`; at \`link\`, its issues can be started or skipped, not closed.
 3. **The issues.** \`<dir>\` is ${flowDir("start-ticket-queue")} (create it). Run every \`issueTracker\` entry's \`assignedIssues\` op and every \`workspaces\` entry's \`workspaces\` op, and write them to \`<dir>/issues.json\`, each issue with \`"link": true\` when its entry is at \`link\` (read-only):
 
@@ -141,7 +143,7 @@ Take the issues in the printed order, one at a time. Each gets its own question,
 
 Act on the answer before asking about the next issue:
 
-- **Start:** first settle the repository. An answer naming a repository (\`start in web\`) takes that one: the one of \`repositories\` with that \`name\`, or whose remote's or path's last part is it; when none is, say which ones there are and ask again. When the repository is unclear and the answer names none, ask which one in a question of its own, the repositories as its options, the ones the issue names first (with more than fit, the rest go under the free answer); it's part of deciding the same issue. Then start it in the background, and ask about the next issue in the same turn, without waiting for it. Hand a subagent that runs in the background (on Claude Code, the \`Agent\` tool) this task, with \`<ID>\` and the flags filled in: "Run {{flow:start-work}} with \`<ID> --yes --run <ID> <flags>\` and follow it through. Answer with its report row for <ID>: what happened (started, already open, skipped and why, or failed and why), the issue's link, its branch and section, whether it moved to in progress, the command that starts the agent when the integration couldn't start one, and, for another repository, whose config applied and why when it wasn't its own." The flags are \`--section-by-rank\` when it was given, else \`--section "<name>"\` when that was, else \`--no-section\` (so the workspace lands in no section rather than this one's), plus \`--workspaces <entry>\` when given, plus \`--workspaces-repository "<name>"\` with the repository's \`name\` when it isn't this one (\`current\` false), so the workspace opens there, named, branched, and started as that repository's own config says (start-work reads it; this repository's config decides only the queue: its order, the priorities' names in it, and where each issue goes). The answer is the go-ahead, which is what \`--yes\` tells it, so it doesn't ask again. Starts running at once don't race: \`--run <ID>\` keeps each one's files apart, and start-work holds the repo's lock while it opens a workspace. Keep a list of the starts still running. When this host can't run a subagent in the background, run \`{{cmd}}start-work\` here instead, with the same arguments, and tell its row before the next question.
+- **Start:** first settle the repository. An answer naming a repository (\`start in web\`) takes that one: the one of \`repositories\` with that \`name\`, or whose remote's or path's last part is it; when none is, say which ones there are and ask again. When the repository is unclear and the answer names none, ask which one in a question of its own, the repositories as its options, the ones the issue names first (with more than fit, the rest go under the free answer); it's part of deciding the same issue. Then start it in the background, and ask about the next issue in the same turn, without waiting for it. Hand a subagent that runs in the background (on Claude Code, the \`Agent\` tool) this task, with \`<ID>\` and the flags filled in: "Run {{flow:start-work}} with \`<ID> --yes --run <ID> <flags>\` and follow it through. Answer with its report row for <ID>: what happened (started, already open, skipped and why, or failed and why), the issue's link, its branch and section, whether it moved to in progress, the command that starts the agent when the integration couldn't start one, and, for another repository, whose config applied and why when it wasn't its own." The flags are the section flag when one was given (\`--section "<name>"\`, \`--section-by-rank\`, or \`--no-section\`; with none, start-work files the workspace in its issue's priority's section), plus \`--workspaces <entry>\` when given, plus \`--workspaces-repository "<name>"\` with the repository's \`name\` when it isn't this one (\`current\` false), so the workspace opens there, named, branched, and started as that repository's own config says (start-work reads it; this repository's config decides only the queue: its order, the priorities' names in it, and where each issue goes). The answer is the go-ahead, which is what \`--yes\` tells it, so it doesn't ask again. Starts running at once don't race: \`--run <ID>\` keeps each one's files apart, and start-work holds the repo's lock while it opens a workspace. Keep a list of the starts still running. When this host can't run a subagent in the background, run \`{{cmd}}start-work\` here instead, with the same arguments, and tell its row before the next question.
 - **Skip:** move on.
 - **Close:** the entry's \`updateIssue\` op with only the state \`canceled\`, or \`done\` when the person says the work is already done. Leave the title, description, and fields out.
 - **Stop:** go to the report.
