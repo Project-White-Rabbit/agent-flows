@@ -39,7 +39,7 @@ export const finish: SectionSpec = {
     {
       key: "issueOnMerge",
       description:
-        "What happens to the pull request's issue when it merges. `close` (the default): sync links it with the issue tracker's closing form (`Fixes <ID>`) and finish's close-out moves it to done. `tracker`: the closing form, but finish leaves the issue to the tracker's own integration with the source-control host (one that moves it to a state of its own, like In QA). `leave`: the linking-only form (`Part of <ID>`) and no close-out, so merging leaves the issue's state alone",
+        "What happens to the pull request's issue when it merges. `close` (the default): sync links it with the issue tracker's closing form (`Fixes <ID>`) and finish's close-out moves it to done. `tracker`: the closing form, but finish leaves the issue to the tracker's own integration with the source-control host (one that moves it to a state of its own, like In QA). `leave`: the linking-only form (`Part of <ID>`) and no close-out, so merging leaves the issue's state alone. When finish has nothing to land, there's no merge for the tracker's integration to act on, so `close` and `tracker` both have finish move the issue to done itself; `leave` still leaves it",
       example: "leave",
       pattern: ISSUE_ON_MERGE,
     },

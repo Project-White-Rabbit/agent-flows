@@ -1,6 +1,6 @@
 ---
 name: cancel
-description: "Abandon the current branch's work: close its pull request, delete its remote branch, cancel its issue (never one already done), and run the repo's teardown, skipping whichever of them isn't there. Invoking it authorizes the cleanup. Only for scrapping work without merging, never for landing it; to clean up a workspace whose work is finished with nothing to merge, use finish. Invoke as __FRONT_END_PLUGIN__:cancel [force|help]."
+description: "Abandon the current branch's work: close its pull request, delete its remote branch, cancel its issue (never one already done), and run the repo's teardown, skipping whichever of them isn't there. Invoking it authorizes the cleanup. Only for scrapping work without merging, never for landing it; for work that's finished with nothing to merge, use finish, which marks the issue done and cleans up. Invoke as __FRONT_END_PLUGIN__:cancel [force|help]."
 ---
 
 <!-- Generated: sends __FRONT_END_PLUGIN__:cancel to the cancel flow in dev-flows-base. Do not edit by hand. -->

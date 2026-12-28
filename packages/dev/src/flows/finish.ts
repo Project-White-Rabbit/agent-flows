@@ -26,7 +26,7 @@ export const finishFlow: Flow = devKit.defineFlow({
   title: "{{cmd}}finish",
   frontmatter: {
     description:
-      "Land the current branch's pull request (or its stack): wait for CI on the commit that lands, merge it through the repo's source-control or stacking integration, then close out its issue and errors. With nothing to land (no commits ahead of the base, nothing uncommitted, no open pull request), it only cleans up: the repo's teardown, the remote branch, the dev server. Only when the user explicitly asks to land or merge the PR, or to clean up or wind down a workspace whose branch has nothing to merge; never for a git merge.",
+      "Land the current branch's pull request (or its stack): wait for CI on the commit that lands, merge it through the repo's source-control or stacking integration, then close out its issue and errors. With nothing to land (no commits ahead of the base, nothing uncommitted, no open pull request), it completes the issue (moves it to done) and cleans up: the repo's teardown, the remote branch, the dev server. Only when the user explicitly asks to land or merge the PR, or to finish, clean up, or wind down a workspace whose branch has nothing to merge; never for a git merge.",
     argumentHint:
       "[stack | branch] [squash | merge | rebase] [no-ready] [cleanup]",
   },
@@ -58,19 +58,19 @@ export const finishFlow: Flow = devKit.defineFlow({
   },
   entries: {
     default: "main/preflight",
-    // Only cleans up: pre-flight stops rather than land anything. A run with
+    // Completes the issue and cleans up: pre-flight stops rather than land anything. A run with
     // no argument switches to it when it finds nothing to land.
     cleanup: "main/preflight",
   },
   defaultMode: "default",
   intro:
-    "Take the current branch from \"in flight\" to \"merged\" in one command: the last step of the dev workflow. It picks up where `{{cmd}}sync` and `{{cmd}}ready` left off, runs `{{cmd}}sync` itself when the branch has no pull request yet, and runs `{{cmd}}ready loop` first when ready has never run on the branch. It waits for CI on the exact commit that lands (when the base moves meanwhile, it catches the branch up and waits again), merges it, deletes the remote branch, and runs `{{cmd}}sync remote` so the issue moves to done and linked errors resolve. Every vendor-specific action goes through the repo's configured integrations (`{{cmd}}configure`): the source-control host merges a single branch, and a stacking tool, when there is one, lands a whole stack.\n\n**Arguments**, in any order:\n\n- `stack` lands every branch from the base up to and including this one; `branch` (or `no-stack`) lands only this one. Neither: when branches sit below this one in its stack, ask; otherwise only this one lands. Branches above this one are never touched.\n- `squash`, `merge` (or `no-squash`), or `rebase` picks the merge method for a single branch. Neither: `squash`, or `merge` when the branch is part of a stack of more than one, so each stacked pull request keeps its own boundary in the base's history. A stack lands by the stacking tool's or the host's own method, so a method passed with `stack` isn't used: say so in the report.\n- `no-ready` skips the `{{cmd}}ready loop` finish runs on a branch ready never saw (`finish.runReady: false` skips it every time).\n- `cleanup` only cleans up, and stops rather than land anything when the branch has work to land.\n\n**Nothing to land.** When the branch has no commits ahead of its base, nothing uncommitted, nothing on its remote branch the base lacks, and no open pull request (none, or one already merged or closed), finish cleans up instead of merging, in mode `cleanup`: it deletes the remote branch, stops the dev server, and runs the repo's teardown (`finish.cleanup` hooks, else the `cancel.after` hooks cancel runs). It never pushes an empty branch or opens an empty pull request, never cancels the issue, and leaves the local branch and worktree alone, as it does after a merge.",
+    "Take the current branch from \"in flight\" to \"merged\" in one command: the last step of the dev workflow. It picks up where `{{cmd}}sync` and `{{cmd}}ready` left off, runs `{{cmd}}sync` itself when the branch has no pull request yet, and runs `{{cmd}}ready loop` first when ready has never run on the branch. It waits for CI on the exact commit that lands (when the base moves meanwhile, it catches the branch up and waits again), merges it, deletes the remote branch, and runs `{{cmd}}sync remote` so the issue moves to done and linked errors resolve. Every vendor-specific action goes through the repo's configured integrations (`{{cmd}}configure`): the source-control host merges a single branch, and a stacking tool, when there is one, lands a whole stack.\n\n**Arguments**, in any order:\n\n- `stack` lands every branch from the base up to and including this one; `branch` (or `no-stack`) lands only this one. Neither: when branches sit below this one in its stack, ask; otherwise only this one lands. Branches above this one are never touched.\n- `squash`, `merge` (or `no-squash`), or `rebase` picks the merge method for a single branch. Neither: `squash`, or `merge` when the branch is part of a stack of more than one, so each stacked pull request keeps its own boundary in the base's history. A stack lands by the stacking tool's or the host's own method, so a method passed with `stack` isn't used: say so in the report.\n- `no-ready` skips the `{{cmd}}ready loop` finish runs on a branch ready never saw (`finish.runReady: false` skips it every time).\n- `cleanup` only completes the issue and cleans up, and stops rather than land anything when the branch has work to land.\n\n**Nothing to land.** When the branch has no commits ahead of its base, nothing uncommitted, nothing on its remote branch the base lacks, and no open pull request (none, or one already merged or closed), finish completes the issue and cleans up instead of merging, in mode `cleanup`: running finish says the work is finished, so it moves the issue to done (unless `finish.issueOnMerge` is `leave`), deletes the remote branch, stops the dev server, and runs the repo's teardown (`finish.cleanup` hooks, else the `cancel.after` hooks cancel runs). It never pushes an empty branch or opens an empty pull request, never cancels the issue, and leaves the local branch and worktree alone, as it does after a merge.",
   invariants: [
     "**Invoking this command is the authorization to merge.** Don't ask for a second confirmation. The one question it asks is how much of a stack to land, and only when nothing said.",
     "**Act through the integrations' ops.** Pull requests, checks, merges, and stacks are reached only through the ops `configure.ts integrations` returns, run as given. Plain `git` is fine for everything local.",
     "**Never bypass the host:** no admin merge, no auto-merge, no skipping a required check or review, no rerunning someone's CI to get past it.",
     "**The only push between the CI wait and the merge is a catch-up**, when the base moved while CI ran, and every catch-up goes back to a fresh CI wait on the new head before anything merges. The merge is pinned to the commit CI last passed on; a head that moved since stops it.",
-    "**Clean up only after the host says merged, or when there's nothing to land.** No branch deletion, issue update, or error resolution for a pull request that isn't merged. A branch with nothing to land (pre-flight's 1b) gets the cleanup without a merge: its teardown, its remote branch (which holds nothing the base lacks), and the dev server, never an issue update it didn't merge for.",
+    "**Clean up only after the host says merged, or when there's nothing to land.** No branch deletion, issue update, or error resolution for a pull request that isn't merged. A branch with nothing to land (pre-flight's 1b) gets the cleanup without a merge: its teardown, its remote branch (which holds nothing the base lacks), and the dev server, and its issue moves to done: invoking finish says the work is finished, merge or no merge.",
     hooksInvariant("finish", {
       afterPoint: true,
       extra:
@@ -116,7 +116,7 @@ A read that fails (a fetch, \`ls-remote\`, or \`branchPr\`) is not an absence: s
 
 The answer settles the mode, so the general \`before\` hooks run here, as the hooks rule above says: \`cleanup\` when all four hold, else \`default\` (with the \`cleanup\` argument, a run that doesn't hold stops below without them).
 
-**All four hold:** there's nothing to land. The mode is \`cleanup\` from here on. Say \`<branch> has nothing to land (no commits ahead of <base>, nothing uncommitted, <no pull request, or pull request #<N> is merged, or closed>). Cleaning up instead of merging...\` and go to the cleanup, below: no gate, sync, ready, \`finish.before\` hook, CI wait, or merge runs. Keep the pull request (its number \`<N>\`, URL, state, and body) when there is one.
+**All four hold:** there's nothing to land. The mode is \`cleanup\` from here on. Say \`<branch> has nothing to land (no commits ahead of <base>, nothing uncommitted, <no pull request, or pull request #<N> is merged, or closed>). Completing its issue and cleaning up instead of merging...\` and go to the cleanup, below: no gate, sync, ready, \`finish.before\` hook, CI wait, or merge runs. Keep the pull request (its number \`<N>\`, URL, state, and body) when there is one.
 
 **Any doesn't hold:** with the \`cleanup\` argument, stop: \`<branch> has something to land: <each that didn't hold: an open pull request #<N>, <n> uncommitted change(s), <n> commit(s) ahead of <base>, or <n> commit(s) on origin/<branch> that <base> lacks>. finish cleanup only cleans up a branch with nothing to land: run {{cmd}}finish to land it, or {{cmd}}cancel to abandon it.\` Nothing has been written, and nothing is thrown away. Otherwise go on to the gates, the usual way: uncommitted changes and unpushed commits go through sync or stop there, never get discarded.
 
@@ -165,7 +165,7 @@ Whether the run phase runs \`{{cmd}}ready loop\` before the CI wait, and why. No
           branches: [
             {
               when: "Nothing to land (all four held)",
-              description: "clean up without merging",
+              description: "complete the issue and clean up without merging",
               next: "cleanup/cleanup",
             },
             {
@@ -341,10 +341,11 @@ A failed deployment doesn't undo the merge, and nothing here fixes it: never red
         {
           id: "cleanup",
           kind: "action",
-          title: "Clean up a branch with nothing to land",
+          title:
+            "Complete the issue and clean up a branch with nothing to land",
           refName: "cleanup",
           commandCalls: ["configure", "server", "sync", "hooks"],
-          body: `The mode is \`cleanup\`. \`<base>\`, \`<branch>\`, \`<remote>\`, the integrations, and the pull request (if any) are from {{skill-ref:main}}. Invoking finish authorizes this cleanup, as it does the cleanup after a merge: don't ask. Nothing here pushes a commit, opens a pull request, or merges anything; there's nothing to land.
+          body: `The mode is \`cleanup\`. \`<base>\`, \`<branch>\`, \`<remote>\`, the integrations, and the pull request (if any) are from {{skill-ref:main}}. Invoking finish says the work is finished, and authorizes completing its issue and this cleanup, as it does after a merge: don't ask. Nothing here pushes a commit, opens a pull request, or merges anything; there's nothing to land.
 
 Each write below is independent: one that fails is noted for the report, and the rest still run.
 
@@ -354,10 +355,21 @@ Only when \`<remote>\`: it holds nothing \`<base>\` lacks, so deleting it loses 
 
 ### The issue
 
-Nothing merged in this run, so finish doesn't move an issue on its own account, and it never cancels one: whether the work is done (a question answered in the issue's comments counts), abandoned, or still to do isn't something an empty branch can tell. Unless its pull request merged, it only reads the issue, for the report:
+Running finish is the person saying this work is finished, so its issue moves to done here even though nothing merged: the work may have been in the tracker or in other services. Don't second-guess that from the empty branch, or from what the issue says is left: move it, and name anything that looks unfinished in the report. finish never cancels an issue.
 
-- **A merged pull request** (its work landed earlier: a finish that stopped after the merge, or a merge on the host): run {{flow:sync}} with the argument \`remote\` (and \`--leave-issue\` when \`finish.issueOnMerge\`, from \`{{command:configure}} get finish.issueOnMerge --optional\`, is \`tracker\` or \`leave\`), as finish's close-out after a merge does: it moves the issue to done and resolves the errors the pull request fixed, as far as each integration's \`level\` allows. A failure here goes in the report.
-- **Otherwise:** \`{{command:configure}} integrations issueTracker --optional\` (none configured: there's no issue to read, and that's fine). ${USE_INTEGRATIONS} The issue is the first of these that loads with its entry's \`getIssue\` op: the one a sync recorded for this branch (\`{{command:sync}} issue\` prints \`{"branch", "issue"}\`), the closed pull request body's \`> Issue:\` line, or the leftmost ref in the branch name an entry's \`issueRef\` op matches. Change nothing; keep its id, title, URL, and state. A lookup that fails costs only the report's issue line: say it couldn't be read.
+\`{{command:configure}} get finish.issueOnMerge --optional\` is \`<issueOnMerge>\` (\`null\` reads as \`close\`).
+
+**A merged pull request** (its work landed earlier: a finish that stopped after the merge, or a merge on the host): run {{flow:sync}} with the argument \`remote\` (and \`--leave-issue\` when \`<issueOnMerge>\` is \`tracker\` or \`leave\`: that merge is one the tracker's own integration saw), as finish's close-out after a merge does. It moves the issue to done and resolves the errors the pull request fixed, as far as each integration's \`level\` allows. A failure here goes in the report.
+
+**No merged pull request** (none, or one closed unmerged): do that close-out here, through the same ops. Don't run sync for it: sync sets the issue's state from the pull request, so with none merged it would move the issue to todo or canceled, or file a new one.
+
+1. **Integrations:** \`{{command:configure}} integrations issueTracker errorTracking --optional\`. ${USE_INTEGRATIONS} With no issue tracker, there's no issue: go on to the errors.
+2. **Find the issue:** the first of these that loads with its entry's \`getIssue\` op: the one a sync recorded for this branch (\`{{command:sync}} issue\` prints \`{"branch", "issue"}\`), the closed pull request body's \`> Issue:\` line, the leftmost ref in the branch name an entry's \`issueRef\` op matches, or the one issue each entry's \`findIssue\` op finds for \`<branch>\` (several: change none, and list them in the report). A lookup that fails isn't an absence: change nothing on it, and lead the report with it, since the issue is still open.
+3. **Move it to done:** its entry's \`updateIssue\` op with only \`<state>\` \`done\`; leave the title, description, and fields out. Both \`close\` and \`tracker\` move it: \`tracker\` leaves the move to the tracker's own integration, which acts on a merge, and there was none. Leave the issue as it is, and say why in the report, when:
+   - it's already done (in any of the tracker's done states) or canceled;
+   - \`<issueOnMerge>\` is \`leave\`;
+   - its entry is at \`level\` \`link\`: the team lets flows only link its issues, after a merge too.
+4. **Errors:** \`{{command:sync}} survey remote --base <base> --pr <none, or <N>:closed:false>\`, with \`--error-ref <ref>\` for each ref an error-tracking entry's \`issueRef\` op matches in this session or the closed pull request's body, as sync collects them; skip this with no error-tracking entry. Resolve each of its \`errorRefs\` with the \`resolveIssue\` op of the entry whose \`issueRef\` matches it, when that entry is at \`level\` \`resolve\`; at \`link\`, list it in the report for the team. One that fails goes in the report as \`Needs manual resolve: <ref>\`.
 
 ### Stop the dev server
 
@@ -365,19 +377,20 @@ Nothing merged in this run, so finish doesn't move an issue on its own account, 
 
 ### The repo's teardown
 
-\`{{command:hooks}} run finish.cleanup --flow finish --mode cleanup --branch <branch> --outcome <success, unless a write above failed, else failure>\`, with \`--pr <N>\` when there's a pull request. ${HOOK_RESULTS} When the config sets no \`finish.cleanup\`, it runs the \`cancel.after\` hooks in its place (the teardown cancel runs: a database branch, dev servers, a closed marker), whatever cancel modes they name, and its JSON's \`borrowed\` says so. This is where the repo's own resources go; the \`finish.after\` hooks don't run in this mode, since they're written for a merge.
+\`{{command:hooks}} run finish.cleanup --flow finish --mode cleanup --branch <branch> --outcome <success, unless a write above failed, else failure>\`, with \`--pr <N>\` when there's a pull request. ${HOOK_RESULTS} When the config sets no \`finish.cleanup\`, it runs the \`cancel.after\` hooks in its place (the teardown cancel runs: a database branch, dev servers, a closed marker), whatever cancel modes they name, and its JSON's \`borrowed\` says so. A hook that's a prompt comes back as \`agent\`, not in \`ran\`: do its task, reading what a borrowed one says about cancel as about this cleanup, and count it as a hook that ran, since the call that resumes after it can print an empty \`ran\`. This is where the repo's own resources go; the \`finish.after\` hooks don't run in this mode, since they're written for a merge.
 
 Then the general \`after\` hooks, as the hooks rule above says: \`--mode cleanup\`, and without \`finish.after\`.
 
 ### Report
 
-Lead with anything that needs attention: a failed write, a failed teardown hook, a failed close-out. Then:
+Lead with anything that needs attention: a failed write, a failed teardown hook, a failed close-out, an issue still open that finish couldn't move. Then:
 
 - **Nothing to land:** why (no commits ahead of \`<base>\`, at its short sha; nothing uncommitted; and no pull request, or #<N> merged or closed, with its URL). Nothing was pushed, opened, or merged.
 - **Remote branch:** deleted, already gone, none, or kept (branches stacked on it, with their pull requests).
-- **Issue:** with a merged pull request, the close-out (the issue's state, or left to the tracker or as it was by \`finish.issueOnMerge\`). Otherwise the issue as a link with its state, unchanged: one already done or canceled needs nothing; one in any other state gets \`<ID> is still <state>: nothing merged, so finish left it. Mark it done if the work is finished, or run {{cmd}}cancel if it's abandoned.\` No issue found, or no tracker: say so.
+- **Issue:** \`Moved [<ID>: <title>](<URL>) to done.\` When it didn't move, the same link with its state and why: already done or canceled, \`finish.issueOnMerge\` is \`leave\`, left to the tracker (a merged pull request, with \`tracker\`), or \`<ID> is still <state>: this repo's config has <tracker> at level link, so finish can't move it. Mark it done by hand, or run {{cmd}}configure <integration> to set it to track.\` No issue found, or no tracker: say so.
+- **Errors:** resolved, and any to resolve by hand; leave the line out when there were none.
 - **Dev server:** the dev server \`{{cmd}}server\` had started here, stopped (its \`pid\` and \`command\`), with any \`reaped\` ones; leave the line out when it stopped none.
-- **Teardown:** each hook that ran at \`finish.cleanup\` and how it went, saying when they were \`cancel.after\`'s, run in its place. None configured: \`The repo has no teardown hooks for this (finish.cleanup, or cancel.after), so anything it set up for the branch (a database branch, a daemon) is still there.\`
+- **Teardown:** each hook that ran at \`finish.cleanup\` and how it went, saying when they were \`cancel.after\`'s, run in its place, and including each prompt whose task you did. None configured (no call printed \`borrowed\`, \`agent\`, or anything in \`ran\`): \`<owner>/<repo>'s .agent-flows/config.json sets no teardown hooks for this (finish.cleanup, or cancel.after), so anything it set up for the branch (a database branch, a daemon) is still there.\`
 - **Local:** still on \`<branch>\`; deleting it and its worktree is the person's call.`,
           next: null,
         },

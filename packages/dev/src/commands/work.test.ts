@@ -1614,7 +1614,19 @@ describe("work.ts", () => {
   })
 
   it("says what a workspace's name becomes from its issue", () => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "work-"))
+    // Its own repo, so a personal config in this checkout's git dir (a
+    // `tickets.workspaceName` template, say) doesn't change the name.
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "work-")))
+    execFileSync("git", ["init", "-q"], { cwd: dir })
+    fs.mkdirSync(path.join(dir, ".agent-flows"))
+    fs.writeFileSync(
+      path.join(dir, ".agent-flows/config.json"),
+      JSON.stringify({ version: 7, repo: { baseBranch: "main" } }),
+    )
+    const name = () => {
+      vi.spyOn(process, "cwd").mockReturnValue(dir)
+      return capture(["name", "--input", input])
+    }
     const input = path.join(dir, "name.json")
     fs.writeFileSync(
       input,
@@ -1623,11 +1635,11 @@ describe("work.ts", () => {
         workspace: { name: "ENG-12: Fix it", section: null },
       }),
     )
-    expect(capture(["name", "--input", input])).toBe(
+    expect(name()).toBe(
       'RENAME name="ENG-12: Fix login" from="ENG-12: Fix it" section=keep',
     )
     fs.writeFileSync(input, JSON.stringify({ ticket: ticket() }))
-    capture(["name", "--input", input])
+    name()
     expect(process.exitCode).toBe(2)
   })
 
