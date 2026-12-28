@@ -1031,7 +1031,7 @@ describe("dev flows", () => {
     expect(remove).toBeGreaterThan(closeOut)
   })
 
-  it("cleans up without merging when the branch has nothing to land", () => {
+  it("completes the issue and cleans up without merging when the branch has nothing to land", () => {
     const main =
       files.find((f) => f.path === "flows/claude/finish/flow.md")?.content ?? ""
     const cleanup =
@@ -1052,7 +1052,7 @@ describe("dev flows", () => {
       expect(main).toContain(read)
     }
     expect(main).toContain(
-      "**Nothing to land (all four held)**: clean up without merging → the [Cleanup](references/cleanup.md) reference",
+      "**Nothing to land (all four held)**: complete the issue and clean up without merging → the [Cleanup](references/cleanup.md) reference",
     )
     // Asked only to clean up, finish never lands what it finds instead.
     expect(main).toContain(
@@ -1065,10 +1065,39 @@ describe("dev flows", () => {
     expect(cleanup).toContain("without `finish.after`")
     expect(cleanup).toContain("git push origin --delete <branch>")
     expect(cleanup).toContain('server.ts" stop')
-    expect(cleanup).toContain("it never cancels one")
-    for (const write of ["prCreate", "prMerge", "updateIssue"]) {
+    for (const write of ["prCreate", "prMerge"]) {
       expect(cleanup).not.toContain(write)
     }
+    // Running finish says the work is finished, so the issue moves to done
+    // with no merge, by the tracker's op: sync would read "no pull request" as
+    // todo and a closed one as canceled.
+    expect(wrapper("finish")).toContain(
+      "it completes the issue (moves it to done) and cleans up",
+    )
+    expect(cleanup).toContain("`updateIssue` op with only `<state>` `done`")
+    expect(cleanup).toContain("Both `close` and `tracker` move it")
+    expect(cleanup).toContain("`<issueOnMerge>` is `leave`;")
+    expect(cleanup).toContain("it's already done")
+    expect(cleanup).toContain("finish never cancels an issue")
+    expect(cleanup).toContain("Moved [<ID>: <title>](<URL>) to done.")
+    expect(cleanup).toContain("`resolveIssue` op")
+    for (const file of files) {
+      expect(file.content).not.toContain("on its own account, and it never")
+      expect(file.content).not.toContain("without touching the issue")
+    }
+  })
+
+  it("counts a teardown prompt as a hook that ran, and names the config that sets none", () => {
+    const cleanup =
+      files.find((f) => f.path === "flows/claude/finish/references/cleanup.md")
+        ?.content ?? ""
+    expect(cleanup).toContain("count it as a hook that ran")
+    expect(cleanup).toContain(
+      "`<owner>/<repo>'s .agent-flows/config.json sets no teardown hooks",
+    )
+    expect(cleanup).toContain(
+      "None configured (no call printed `borrowed`, `agent`, or anything in `ran`)",
+    )
   })
 
   it("syncs only the pull request and issue with finish.sync remote", () => {

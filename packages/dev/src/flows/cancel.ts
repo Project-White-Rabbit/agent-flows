@@ -18,7 +18,7 @@ export const cancelFlow: Flow = devKit.defineFlow({
   title: "{{cmd}}cancel",
   frontmatter: {
     description:
-      "Abandon the current branch's work: close its pull request, delete its remote branch, cancel its issue (never one already done), and run the repo's teardown, skipping whichever of them isn't there. Invoking it authorizes the cleanup. Only for scrapping work without merging, never for landing it; to clean up a workspace whose work is finished with nothing to merge, use finish.",
+      "Abandon the current branch's work: close its pull request, delete its remote branch, cancel its issue (never one already done), and run the repo's teardown, skipping whichever of them isn't there. Invoking it authorizes the cleanup. Only for scrapping work without merging, never for landing it; for work that's finished with nothing to merge, use finish, which marks the issue done and cleans up.",
     argumentHint: { deriveFromModes: true },
   },
   commands: DEV_COMMANDS.defineCommands({
@@ -57,7 +57,7 @@ export const cancelFlow: Flow = devKit.defineFlow({
     help: "Show usage and exit without closing anything.",
   },
   intro:
-    "Winds down a branch whose work is being abandoned: the destructive sibling of `{{cmd}}sync`. It closes the pull request, deletes the remote branch, cancels the issue, stops the dev server `{{cmd}}server` started in this worktree, and runs the repo's own teardown (`cancel.after` hooks: a database branch, dev servers, a marker a worktree setup script reads). Each step that has nothing to act on (no pull request, no remote branch, no issue) is skipped and said so; the teardown still runs. An issue already done or canceled stays as it is: cancel never undoes finished work. For a branch whose work is finished with nothing to merge, `{{cmd}}finish` cleans up instead (its `cleanup` mode runs `finish.cleanup`, else these same `cancel.after` hooks) without touching the issue. Every vendor-specific action goes through the repo's configured integrations (`{{cmd}}configure`). The local branch and working tree are left alone, for the person (or their workspace app's teardown) to remove.",
+    "Winds down a branch whose work is being abandoned: the destructive sibling of `{{cmd}}sync`. It closes the pull request, deletes the remote branch, cancels the issue, stops the dev server `{{cmd}}server` started in this worktree, and runs the repo's own teardown (`cancel.after` hooks: a database branch, dev servers, a marker a worktree setup script reads). Each step that has nothing to act on (no pull request, no remote branch, no issue) is skipped and said so; the teardown still runs. An issue already done or canceled stays as it is: cancel never undoes finished work. For a branch whose work is finished with nothing to merge, `{{cmd}}finish` moves the issue to done and cleans up instead (its `cleanup` mode runs `finish.cleanup`, else these same `cancel.after` hooks). Every vendor-specific action goes through the repo's configured integrations (`{{cmd}}configure`). The local branch and working tree are left alone, for the person (or their workspace app's teardown) to remove.",
   invariants: [
     "**Invoking this command is the authorization for the cleanup.** Don't ask for a second confirmation. The one question it asks is which issue, if any, belongs to the branch when the branch never named one, and in `force` mode it asks nothing.",
     "**Act through the integrations' ops.** Pull requests and issues are reached only through the ops `configure.ts integrations` returns, run as given. Plain `git` is fine for the remote branch and everything local.",
@@ -97,7 +97,7 @@ export const cancelFlow: Flow = devKit.defineFlow({
 >   - stops the dev server \`{{cmd}}server\` started in this worktree
 >   - runs the repo's teardown (\`cancel.after\` hooks), even when there's nothing else to close
 >
-> It never deletes the local branch, switches branches, or touches the working tree. It refuses on the base branch (and the config's \`repo.protectedBranches\`), on a branch other branches are stacked on, and on a pull request that merged (\`{{cmd}}finish\` cleans up after a merge). With nothing to land and the work finished, \`{{cmd}}finish\` is the one to run.`,
+> It never deletes the local branch, switches branches, or touches the working tree. It refuses on the base branch (and the config's \`repo.protectedBranches\`), on a branch other branches are stacked on, and on a pull request that merged (\`{{cmd}}finish\` cleans up after a merge). With nothing to land and the work finished, \`{{cmd}}finish\` is the one to run: it moves the issue to done and cleans up.`,
           next: null,
         },
       ],

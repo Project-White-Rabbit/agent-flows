@@ -175,6 +175,43 @@ describe("runHooks", () => {
     expect(fs.existsSync(path.join(root, "unattended"))).toBe(true)
   })
 
+  it("hands over a prompt borrowed from cancel.after, and says so again on resuming", () => {
+    const root = repo()
+    const cleanup = (cancel: Record<string, Hook[]>, extra = {}) =>
+      runHooks(
+        root,
+        config({ cancel }),
+        request(["finish.cleanup"], "finish", {
+          mode: "cleanup",
+          outcome: "success",
+          ...extra,
+        }),
+      )
+    const cancel = {
+      after: [{ name: "teardown", prompt: "Delete {branch}'s database" }],
+    }
+    const borrowed = [{ point: "finish.cleanup", from: "cancel.after" }]
+    expect(cleanup(cancel)).toMatchObject({
+      status: "agent",
+      borrowed,
+      agent: {
+        point: "finish.cleanup",
+        name: "teardown",
+        task: "Delete feature's database",
+        resume: "finish.cleanup/teardown",
+      },
+    })
+    // Nothing is in `ran` once the task is done, so `borrowed` is what says
+    // the repo has teardown hooks.
+    expect(cleanup(cancel, { after: "finish.cleanup/teardown" })).toMatchObject(
+      { status: "done", ran: [], borrowed },
+    )
+    // A repo with neither point set: nothing runs, and nothing is borrowed.
+    const none = cleanup({})
+    expect(none).toMatchObject({ status: "done", ran: [] })
+    expect(none.borrowed).toBeUndefined()
+  })
+
   it("runs finish.cleanup's own hooks, even none, in place of cancel.after's", () => {
     const root = repo()
     const cancel = { after: [{ name: "teardown", run: "touch cancelled" }] }
