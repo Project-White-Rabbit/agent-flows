@@ -64,7 +64,7 @@ const text = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined
 
 export type WorkspacesContext = {
-  /** The Superset project whose sections count; others' have none here. */
+  /** This repository's Superset project, or the one asked for by name. */
   project: string
   /** `project` is another repository's, asked for by name. */
   elsewhere?: boolean
@@ -95,8 +95,8 @@ export function workspacesIn(
     id: w.id as string,
     name: text(w.name) ?? "",
     branch: text(w.branch) ?? null,
-    // Another project's sections aren't this one's.
-    section: w.projectId === project ? sectionOf(w.tags) : null,
+    // Another project's too: its `repository` tells its sections from these.
+    section: sectionOf(w.tags),
     current: isCurrent(w),
     repository:
       w.projectId === project && !elsewhere

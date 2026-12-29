@@ -43,17 +43,17 @@ describe("superset workspaces adapter", () => {
     }
   })
 
-  it("gives another project's workspace no section, and keeps it", () => {
+  it("keeps another project's workspace, with the section it's in there", () => {
     const rows = workspacesIn(
       list(
         ws("a", { tags: "p1" }),
-        ws("b", { projectId: "p-api", tags: "p1" }),
+        ws("b", { projectId: "p-api", tags: "deprecated" }),
       ),
       { project: "p-web" },
     )
     expect(rows.map((r) => [r.id, r.section])).toEqual([
       ["a", "p1"],
-      ["b", null],
+      ["b", "deprecated"],
     ])
   })
 

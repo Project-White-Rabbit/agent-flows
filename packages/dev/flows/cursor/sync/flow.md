@@ -41,7 +41,7 @@ Read the arguments you were given first. If its first token is exactly one of th
 | `local` | `local` | Local only: commit and catch up to the base branch. No push, PR, or issue. |
 | `remote` | `remote` | Remote only: refresh the PR and its issue. No commits, catch-up, or push; never creates a PR. |
 | `workspace-names` | `workspace-names` | Rename every open workspace whose name is out of date to what its issue says now, after showing the list. No git, PR, or issue writes. |
-| `workspace-sections` | `workspace-sections` | Move every open workspace in the wrong priority's sidebar section to its issue's, after showing the list. No git, PR, or issue writes. |
+| `workspace-sections` | `workspace-sections` | Move every open workspace in the wrong priority's sidebar section, or in none, to its issue's, after showing the list. No git, PR, or issue writes. |
 | `help` | `help` | Show usage and exit without syncing. |
 
 ## Dispatch
@@ -62,7 +62,7 @@ If mode is `help`, print the block below verbatim and exit. No reads, no writes.
 >   - `local` -- local only: commit and catch up to the base branch. No push, PR, or issue.
 >   - `remote` -- remote only: refresh the PR and its issue. No commits, catch-up, or push; never creates a PR.
 >   - `workspace-names` -- rename every open workspace of this repository whose name is out of date (its issue was retitled, re-ranked, or given a due date, or `tickets.workspaceName` changed) to what its issue says now. Shows the old and new names and asks once. No commits, push, PR, or issue writes. `--all-repositories` covers the other repositories the workspaces integration lists, each named by its own config; `--dry-run` only shows the list; `--yes` renames without asking.
->   - `workspace-sections` -- move every open workspace that sits in the sidebar section of a priority its issue no longer has to the right priority's section (`tickets.ranks`). Workspaces in any other section, or in none, stay put, and names don't change. Takes the same flags, and asks once too.
+>   - `workspace-sections` -- move every open workspace that sits in the sidebar section of a priority its issue no longer has, or in no section, to its issue's priority's section (`tickets.ranks`). Workspaces in any other section stay put, as do ones in no section whose issue has no priority, and names don't change. Takes the same flags, and asks once too.
 >   - `help` -- show this and exit
 >
 > Pass an issue id (`/<caller>-sync ENG-123`) to link the branch to that issue. `--tracker <entry>` files a new issue in that issue tracker, when the repo has several, and `--tracker-project <name>` puts the issue in that project. `--leave-issue` (finish passes it unless `finish.issueOnMerge` is `close`) links the issue but never files or changes one. `--no-catch-up` commits and pushes without merging, rebasing, or restacking onto the base. The config's `sync.catchUp` picks merge (the default) or rebase for a branch with no stacking integration, and a stacking integration's restack may follow it too.

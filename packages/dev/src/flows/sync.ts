@@ -83,6 +83,8 @@ type WorkspacesMode = {
   decided: string
   leftAlone: string
   columns: string
+  /** Anything more to say in the report. */
+  report: string
   write: string
 }
 
@@ -100,6 +102,7 @@ const workspacesPhase = ({
   decided,
   leftAlone,
   columns,
+  report,
   write,
 }: WorkspacesMode): Flow["phases"][number] => ({
   id: mode,
@@ -136,7 +139,7 @@ ${decided}
 5. **Show the plan:** a table of every \`${list}\` (issue, ${columns}, its repository with \`--all-repositories\`, and the closed state), then one line each for how many already fit and how many are skipped, by reason. With nothing in \`${list}\`, go to the report. With \`--dry-run\`, stop here: say nothing was ${verb}d, and that \`{{cmd}}sync ${mode}\` ${verb}s them. Without \`--yes\`, ask {{askUser}}once whether to ${verb} them all; the person can leave some out by name. Change nothing on a no.
 ${write} When an op fails, note it and carry on with the rest. When an entry's op is \`unsupported\` or works in no variant, say that integration can't ${verb} workspaces, and list what would have changed.
 
-**Report:** failures first. Then what was ${verb}d (from what, to what); how many already fit; what was skipped, grouped by reason, naming each one with an issue (the rest only counted); the closed issues whose workspaces are still open, with \`{{cmd}}finish\` to clean each up from inside it; the repositories in \`borrowed\`; and, when \`elsewhere\` isn't 0, how many workspaces in other repositories \`--all-repositories\` would cover.`,
+**Report:** failures first. Then what was ${verb}d (from what, to what).${report} Then how many already fit; what was skipped, grouped by reason, naming each one with an issue (the rest only counted); the closed issues whose workspaces are still open, with \`{{cmd}}finish\` to clean each up from inside it; the repositories in \`borrowed\`; and, when \`elsewhere\` isn't 0, how many workspaces in other repositories \`--all-repositories\` would cover.`,
       next: null,
     },
   ],
@@ -159,6 +162,7 @@ const WORKSPACE_NAMES = workspacesPhase({
   decided: `   - \`rename\`: the names that are out of date, \`from\` and \`name\`, worked out as \`{{cmd}}start-work\` names a workspace and \`{{cmd}}sync\` keeps it, from the config of the repository the workspace is in. ${CLOSED_NOTE}`,
   leftAlone: "a name someone gave by hand",
   columns: "old name, new name",
+  report: "",
   write: `6. **Rename** each one with the \`renameWorkspace\` op of the entry it came from (\`integration\`), with \`<id>\` and \`<name>\`, and no \`<section>\`. ${QUOTE_NAME}`,
 })
 
@@ -169,12 +173,15 @@ const WORKSPACE_SECTIONS = workspacesPhase({
   command: "sections",
   list: "move",
   verb: "move",
-  does: "This moves workspaces between the sidebar sections named for priorities and does nothing else: no rename, commit, catch-up, push, or pull request, and issues are only read. `{{cmd}}sync workspace-names` keeps the names.",
+  does: "This moves workspaces into the sidebar sections named for their issues' priorities and does nothing else: no rename, commit, catch-up, push, or pull request, and issues are only read. `{{cmd}}sync workspace-names` keeps the names.",
   gather:
-    " An op may give sections only for the repository it ran for, so with `--all-repositories` run it for each other one either way, and take from each run only that repository's rows.",
-  decided: `   - \`move\`: the workspaces sitting in another priority's section than their issue's, each with its \`name\`, the section it's in (\`from\`), and the one it moves to (\`section\`), named by \`tickets.ranks\` in the config of the repository it's in. ${CLOSED_NOTE}`,
-  leftAlone: "a workspace that isn't in a priority's section",
-  columns: "workspace, section now, new section",
+    " An op may give sections only for the repository it ran for, so with `--all-repositories` run it for each other one either way, and take from each run only that repository's rows. A `section` of `null` means the op says the workspace is in none, and such a workspace gets moved: when an op doesn't say, leave `section` out of its row, never `null`. An entry whose op says its workspaces never have a section is left out, and named in the report.",
+  decided: `   - \`move\`: the workspaces sitting in another priority's section than their issue's, and the ones in no section whose issue has a priority, each with its \`name\`, the section it's in (\`from\`, \`null\` for none), and the one it moves to (\`section\`): the one already there for that priority, else a new one named by \`tickets.ranks\` in the config of the repository it's in, as \`{{cmd}}start-work\` files a new workspace. ${CLOSED_NOTE}`,
+  leftAlone:
+    "a section that isn't a priority's (the person's own grouping), no section and an issue with no priority",
+  columns: "workspace, section now (`none` for no section), new section",
+  report:
+    " Give the ones moved from another priority's section and the ones that were in no section as two groups, each with its count.",
   write: `6. **Move** each one with the \`renameWorkspace\` op of the entry it came from (\`integration\`), with \`<id>\`, \`<name>\` its name as it is, and \`<section>\`. ${QUOTE_NAME}`,
 })
 
@@ -236,7 +243,7 @@ export const syncFlow: Flow = devKit.defineFlow({
     "workspace-names":
       "Rename every open workspace whose name is out of date to what its issue says now, after showing the list. No git, PR, or issue writes.",
     "workspace-sections":
-      "Move every open workspace in the wrong priority's sidebar section to its issue's, after showing the list. No git, PR, or issue writes.",
+      "Move every open workspace in the wrong priority's sidebar section, or in none, to its issue's, after showing the list. No git, PR, or issue writes.",
     help: "Show usage and exit without syncing.",
   },
   intro:
@@ -277,7 +284,7 @@ export const syncFlow: Flow = devKit.defineFlow({
 >   - \`local\` -- local only: commit and catch up to the base branch. No push, PR, or issue.
 >   - \`remote\` -- remote only: refresh the PR and its issue. No commits, catch-up, or push; never creates a PR.
 >   - \`workspace-names\` -- rename every open workspace of this repository whose name is out of date (its issue was retitled, re-ranked, or given a due date, or \`tickets.workspaceName\` changed) to what its issue says now. Shows the old and new names and asks once. No commits, push, PR, or issue writes. \`--all-repositories\` covers the other repositories the workspaces integration lists, each named by its own config; \`--dry-run\` only shows the list; \`--yes\` renames without asking.
->   - \`workspace-sections\` -- move every open workspace that sits in the sidebar section of a priority its issue no longer has to the right priority's section (\`tickets.ranks\`). Workspaces in any other section, or in none, stay put, and names don't change. Takes the same flags, and asks once too.
+>   - \`workspace-sections\` -- move every open workspace that sits in the sidebar section of a priority its issue no longer has, or in no section, to its issue's priority's section (\`tickets.ranks\`). Workspaces in any other section stay put, as do ones in no section whose issue has no priority, and names don't change. Takes the same flags, and asks once too.
 >   - \`help\` -- show this and exit
 >
 > Pass an issue id (\`{{cmd}}sync ENG-123\`) to link the branch to that issue. \`--tracker <entry>\` files a new issue in that issue tracker, when the repo has several, and \`--tracker-project <name>\` puts the issue in that project. \`--leave-issue\` (finish passes it unless \`finish.issueOnMerge\` is \`close\`) links the issue but never files or changes one. \`--no-catch-up\` commits and pushes without merging, rebasing, or restacking onto the base. The config's \`sync.catchUp\` picks merge (the default) or rebase for a branch with no stacking integration, and a stacking integration's restack may follow it too.
