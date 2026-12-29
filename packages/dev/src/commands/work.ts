@@ -757,7 +757,8 @@ function untrackedSection(
   if (options.otherRepository) {
     return null
   }
-  return workspaces.find((w) => w.current)?.section?.trim() || null
+  const current = workspaces.find((w) => w.current)
+  return (!current?.repository && current?.section?.trim()) || null
 }
 
 export function planStart(
@@ -1887,7 +1888,12 @@ export type NamesPlan = Plan & {
 
 export type SectionsPlan = Plan & {
   /** `name` is the workspace's own, which stays as it is. */
-  move: (Changed & { name: string; from: string; section: string })[]
+  move: (Changed & {
+    name: string
+    /** The section it's in; null for none. */
+    from: string | null
+    section: string
+  })[]
 }
 
 /** `ticket`, refused when it leaves out something `template` would drop. */
@@ -1924,11 +1930,12 @@ type Decide<T> = {
   ) => string | undefined
   /** The template whose fields the ticket must give. */
   uses: (naming: Naming) => string
+  /** Its change, why the issue calls for none, or undefined when it fits. */
   change: (
     ticket: Ticket,
     workspace: Workspace,
     naming: Naming,
-  ) => T | undefined
+  ) => T | string | undefined
 }
 
 /**
@@ -1999,6 +2006,10 @@ function planEach<T extends object>(
       plan.keep++
       continue
     }
+    if (typeof changed === "string") {
+      skip(changed, id)
+      continue
+    }
     changes.push({
       ...about,
       issue: id,
@@ -2061,9 +2072,10 @@ export function planNames(
 }
 
 /**
- * The priority section each workspace belongs in. Only one that sits in a
- * priority's section now is moved: any other section, or none, is where
- * someone put it. Its name doesn't matter, so one named by hand moves too.
+ * The priority section each workspace belongs in. One in another priority's
+ * section moves, and one in no section goes where start-work would file it,
+ * unless its issue has no priority. Any other section is where someone put
+ * it. Its name doesn't matter, so one named by hand moves too.
  */
 export function planSections(
   workspaces: Workspace[],
@@ -2072,6 +2084,9 @@ export function planSections(
   namingOf: (workspace: Workspace) => Naming,
   recordedOf: (workspace: Workspace) => string | undefined = () => undefined,
 ): SectionsPlan {
+  // Sections this run makes, by repository, so two moves to one priority
+  // never spell it two ways.
+  const made = new Map<string, string[]>()
   const { plan, changes } = planEach(
     workspaces,
     tickets,
@@ -2079,25 +2094,37 @@ export function planSections(
     namingOf,
     recordedOf,
     {
-      settled: ({ section }, { ranks }) =>
-        rankOfSection(section, ranks) === undefined
-          ? "not in a priority's section"
-          : undefined,
+      settled: ({ id, name, section }, { ranks }) => {
+        if (name?.trim() && name.trim() === id) {
+          return "a git worktree has no sidebar section"
+        }
+        // Not listed isn't none: it may be in one someone chose.
+        if (section === undefined) {
+          return "its section isn't known"
+        }
+        return section?.trim() && rankOfSection(section, ranks) === undefined
+          ? "in a section that isn't a priority's"
+          : undefined
+      },
       uses: () => "{priority}",
       change: (ticket, workspace, { ranks }) => {
-        const section = movedSection(
-          ticket,
-          workspace,
-          ranks,
-          sectionsOf(workspaces, workspace.repository),
-        )
-        return section
-          ? {
-              name: workspace.name?.trim() ?? "",
-              from: workspace.section?.trim() ?? "",
-              section,
-            }
-          : undefined
+        const from = workspace.section?.trim() || null
+        if (!from && ticket.priority === "none") {
+          return "in no section, and its issue has no priority"
+        }
+        const repository = workspace.repository ?? ""
+        const sections = [
+          ...sectionsOf(workspaces, workspace.repository),
+          ...(made.get(repository) ?? []),
+        ]
+        const section = from
+          ? movedSection(ticket, workspace, ranks, sections)
+          : ticketSection(ticket, { ranks, sections, byRank: true })
+        if (!section) {
+          return undefined
+        }
+        made.set(repository, [...(made.get(repository) ?? []), section])
+        return { name: workspace.name?.trim() ?? "", from, section }
       },
     },
   )
@@ -2514,10 +2541,14 @@ const USAGE = `Usage: work.ts <command>
   sections --input <file> [--all-repositories] [--ranks <names>]
                   Which priority section every workspace in the same <file>
                   belongs in. Prints the same JSON, with "move" (the
-                  workspace's "name", which stays, and its section "from" and
-                  "section") in place of "rename". Only a workspace in a
-                  section named for a priority (tickets.ranks) moves, one
-                  named by hand included; any other section, or none, is left.
+                  workspace's "name", which stays, its section now "from",
+                  null for none, and its new "section") in place of "rename".
+                  A workspace in another priority's section (tickets.ranks)
+                  moves, and one in no section ("section": null) goes in its
+                  issue's priority's, as plan files a new one, or is skipped
+                  when its issue has no priority. One named by hand moves
+                  too. One in any other section is skipped, and so is one
+                  whose "section" is left out, since it isn't known.
   branch-line --description <file> --branch <branch>
                   Add a "> Branch:" line on top of the description in <file>,
                   in place. Prints ADDED <file>, or UNCHANGED when it has one.

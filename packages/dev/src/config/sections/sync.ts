@@ -181,7 +181,7 @@ export const sync: SectionSpec = {
       key: "moveWorkspaceSection",
       type: "boolean",
       description:
-        "When sync updates the name of the workspace it runs in, also move it to its issue's priority section (`tickets.ranks`) when it sits in another priority's (default false: it stays where it is). `sync workspace-sections` moves workspaces either way",
+        "When sync updates the name of the workspace it runs in, also move it to its issue's priority section (`tickets.ranks`) when it sits in another priority's (default false: it stays where it is). `sync workspace-sections` moves workspaces either way, ones in no section included",
       example: true,
     },
     {

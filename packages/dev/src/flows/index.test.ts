@@ -376,6 +376,11 @@ describe("dev flows", () => {
       'work.ts" sections --input <dir>/workspaces.json [--all-repositories]',
     )
     expect(sections).toContain("`<name>` its name as it is, and `<section>`")
+    expect(sections).toContain(
+      "the ones in no section whose issue has a priority",
+    )
+    expect(sections).toContain("leave `section` out of its row, never `null`")
+    expect(sections).toContain("the ones that were in no section as two groups")
     for (const text of [names, sections]) {
       expect(text).toContain("With `--dry-run`, stop here")
       expect(text).toContain("Without `--yes`, ask")

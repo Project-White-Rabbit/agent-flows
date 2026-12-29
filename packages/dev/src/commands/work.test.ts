@@ -1081,6 +1081,10 @@ describe("untracked work in a new workspace", () => {
         otherRepository: true,
       }),
     ).toMatchObject({ section: null })
+    // The current one is in another of the app's projects, with its own sections.
+    expect(
+      planUntracked("x", [{ current: true, section: "A", repository: "api" }]),
+    ).toMatchObject({ section: null })
     expect(() => planUntracked("!!", [])).toThrow(/no letters or digits/)
   })
 
@@ -1270,7 +1274,7 @@ describe("planSections", () => {
     tickets: Parameters<typeof planSections>[1] = [read],
   ) => planSections(workspaces, tickets, ["ENG"], () => naming)
 
-  it("moves only what sits in another priority's section, names untouched", () => {
+  it("moves what sits in another priority's section or in none, names untouched", () => {
     const out = plan([
       row("a", "P0"),
       row("b", "P1", "Login spike"),
@@ -1281,11 +1285,57 @@ describe("planSections", () => {
     expect(out.move.map((m) => [m.id, m.name, m.from, m.section])).toEqual([
       ["a", "ENG-12: Old", "P0", "Urgent"],
       ["b", "Login spike", "P1", "Urgent"],
+      ["e", "ENG-12: Old", null, "Urgent"],
     ])
     expect(out.keep).toBe(1)
     expect(out.skip.map((s) => [s.id, s.reason])).toEqual([
-      ["d", "not in a priority's section"],
-      ["e", "not in a priority's section"],
+      ["d", "in a section that isn't a priority's"],
+    ])
+  })
+
+  it("files one in no section in the section already there, else a new one", () => {
+    const out = plan([
+      row("a", null),
+      row("b", "🔥 Urgent"),
+      { ...row("c", " "), repository: "web" },
+    ])
+    expect(out.move.map((m) => [m.id, m.from, m.section])).toEqual([
+      ["a", null, "🔥 Urgent"],
+      ["c", null, "Urgent"],
+    ])
+  })
+
+  it("spells a section it makes one way for every move to it", () => {
+    for (const rows of [
+      [row("a", "p0"), row("b", null)],
+      [row("b", null), row("a", "p0")],
+    ]) {
+      const { move } = plan(rows)
+      expect(move).toHaveLength(2)
+      expect(new Set(move.map((m) => m.section)).size).toBe(1)
+    }
+  })
+
+  it("leaves one in no section with no issue, or whose issue has no priority", () => {
+    const out = plan(
+      [row("a", null), { ...row("b", null, "spike"), branch: "spike" }],
+      [{ ...read, priority: "none" }],
+    )
+    expect(out.move).toEqual([])
+    expect(out.keep).toBe(0)
+    expect(out.skip.map((s) => [s.id, s.issue, s.reason])).toEqual([
+      ["a", "ENG-12", "in no section, and its issue has no priority"],
+      ["b", undefined, "no issue found"],
+    ])
+  })
+
+  it("never takes a section it wasn't given, or a git worktree, for none", () => {
+    const { section: _, ...unknown } = row("a", null)
+    const out = plan([unknown, row("/w/x", null, "/w/x")])
+    expect(out.move).toEqual([])
+    expect(out.skip.map((s) => s.reason)).toEqual([
+      "its section isn't known",
+      "a git worktree has no sidebar section",
     ])
   })
 
@@ -1311,9 +1361,10 @@ describe("planSections", () => {
     expect(out.keep).toBe(1)
   })
 
-  it("reads only the issues of workspaces in a priority's section", () => {
+  it("reads only the issues of workspaces in a priority's section or none", () => {
     expect(plan([row("a", "Bugs")], []).read).toEqual([])
     expect(plan([row("a", "P0"), row("b", "P1")], []).read).toEqual(["ENG-12"])
+    expect(plan([row("a", null)], []).read).toEqual(["ENG-12"])
   })
 
   it("refuses a ticket with no priority given, rather than move it to none's", () => {
