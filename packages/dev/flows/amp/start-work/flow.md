@@ -49,8 +49,9 @@ Opens one workspace per issue, each on its own branch with a coding agent
 already working on it, without asking first.
   - notes, a link to them, or a sentence: files them with
     <caller>:create-tickets, then starts work on every issue it filed or updated.
-    New work that comes out of this branch's issue takes its priority, unless
-    the notes rank it, it's clearly minor (low), or the work itself plainly
+    New work that comes out of an issue (this branch's, or one the notes
+    name) takes its priority, even when that issue is closed, unless the
+    notes rank it, it's clearly minor (low), or the work itself plainly
     calls for another
   - issue ids (ENG-12 ENG-15): starts work on those issues
   - --start-only: files nothing; starts the ids given, the open issues the

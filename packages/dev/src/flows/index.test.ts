@@ -683,6 +683,27 @@ describe("dev flows", () => {
     )
   })
 
+  it("takes the source issue's priority whether it is open or closed", () => {
+    const all = renderBase()
+    for (const host of ["claude", "cursor", "codex", "amp"]) {
+      const flow = (id: string) =>
+        all.find((f) => f.path === `flows/${host}/${id}/flow.md`)?.content ?? ""
+      const main = flow("create-tickets")
+      const current = main
+        .split("\n")
+        .find((line) => line.startsWith("5. **The current issue,**"))
+      expect(current).toContain("a closed issue is still the current issue")
+      expect(current).not.toContain("when the issue is closed")
+      // `findIssue` only finds open issues, so closed ones need these.
+      expect(current).toMatch(/sync\.ts" issue/)
+      expect(current).toContain("`recentIssues`")
+      expect(main).toContain(
+        "whether the issue is open, done, or canceled: never fall back to the default because it's closed",
+      )
+      expect(flow("start-work")).toContain("even when that issue is closed")
+    }
+  })
+
   it("chains start-ticket-queue to start-work, and start-work to create-tickets", () => {
     const skill = (id: string) =>
       files.find((f) => f.path === flowPath(id))?.content ?? ""

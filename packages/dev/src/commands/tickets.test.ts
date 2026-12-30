@@ -106,6 +106,33 @@ describe("checkPlan", () => {
     expect(rows[3]?.action).toBe("unchanged")
   })
 
+  it("keeps a priority taken from a closed issue", () => {
+    const followUp: Plan = {
+      items: [
+        {
+          key: "a",
+          title: "Follow-up",
+          priority: "P0",
+          priorityFrom: "ENG-9",
+        },
+      ],
+      refs: {
+        "ENG-9": {
+          found: true,
+          title: "Source",
+          closed: true,
+          priority: "high",
+        },
+      },
+    }
+    const ranks = ["Urgent", "P0", "P1", "P2", "Audit"]
+    const { rows, problems, checks } = checkPlan(followUp, TODAY, { ranks })
+    expect(problems).toEqual([])
+    expect(checks).toEqual([])
+    expect(rows[0]?.action).toBe("file")
+    expect(renderTable(rows, ranks)).toContain("high (P0) (from ENG-9)")
+  })
+
   it("raises a parent over a judged priority without asking", () => {
     const tree: Plan = {
       items: [
