@@ -160,7 +160,8 @@ export type PlanItem = {
   priority?: string
   /**
    * Where a new item's priority came from when the notes don't rank it: the
-   * id of the issue it comes out of (open or closed), `minor`, or `judged`.
+   * id of the issue it comes out of (open or closed), `guidance` (the team's
+   * `tickets.priorityGuidance`), `minor`, or `judged`.
    */
   priorityFrom?: string
   cycle?: string
@@ -967,7 +968,7 @@ function fieldCell(
     return `${text} (parent)`
   }
   if (text && field === "priority" && item.priorityFrom) {
-    return ["minor", "judged"].includes(item.priorityFrom)
+    return ["guidance", "minor", "judged"].includes(item.priorityFrom)
       ? `${text} (${item.priorityFrom})`
       : `${text} (from ${item.priorityFrom})`
   }
