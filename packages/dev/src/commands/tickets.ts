@@ -160,7 +160,7 @@ export type PlanItem = {
   priority?: string
   /**
    * Where a new item's priority came from when the notes don't rank it: the
-   * id of the issue this branch is on, `minor`, or `judged`.
+   * id of the issue it comes out of (open or closed), `minor`, or `judged`.
    */
   priorityFrom?: string
   cycle?: string
