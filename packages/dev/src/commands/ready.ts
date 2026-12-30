@@ -364,6 +364,32 @@ export function readyCommands(
   }
 }
 
+/** Who creates a schema change's database migration, for ready and audit. */
+export type MigrationSettings = {
+  /** `unset` leaves it to the repo's agent instructions, else `ask`. */
+  policy: "ask" | "create" | "unset"
+  /** The config's command that generates one. */
+  command?: string
+}
+
+/** The config's `ready.migrations` and `ready.migrationCommand`. */
+export function migrationSettings(
+  config: Record<string, unknown> | undefined,
+): MigrationSettings {
+  const section =
+    config?.ready && typeof config.ready === "object"
+      ? (config.ready as Record<string, unknown>)
+      : {}
+  const { migrations, migrationCommand } = section
+  return {
+    policy:
+      migrations === "ask" || migrations === "create" ? migrations : "unset",
+    ...(typeof migrationCommand === "string"
+      ? { command: migrationCommand }
+      : {}),
+  }
+}
+
 /** Ready's CI settings from the config: the pass timeout, the pass cap, the checks that must report. */
 export type CiSettings = {
   timeoutSeconds: number
@@ -621,6 +647,7 @@ function plan(args: string[]): void {
       mergeBase,
       scoped.filter((file) => fs.existsSync(path.join(root, file))),
     ),
+    migrations: migrationSettings(config),
     ...readySkips(config, { skip, ignoreChecks }),
     ci: {
       timeoutMinutes: Math.round(ci.timeoutSeconds / 60),
@@ -1220,7 +1247,9 @@ const USAGE = `Usage: ready.ts <subcommand> [flags]
       .cursor/rules) that match them, the config's ready commands, and a
       log dir. The ready commands have {base} and {files} filled in (a
       command whose {files} matches no changed file is left out, under
-      dropped), and tests keeps {tests} for the agent. Also the
+      dropped), and tests keeps {tests} for the agent. Also migrations: the
+      policy for database migrations (ask, create, or unset) and the command
+      that generates one, when the config names it. Also the
       steps to skip (${READY_STEPS.join(", ")}, local for the first four, or
       all), the CI checks to ignore (the config's, plus these flags'), and
       ci: the pass timeout in minutes, the pass cap, and the required checks.

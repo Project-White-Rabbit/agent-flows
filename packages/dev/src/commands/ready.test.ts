@@ -13,6 +13,7 @@ import {
   lastRun,
   markRun,
   matchesCheck,
+  migrationSettings,
   NO_CHECKS_GRACE,
   NO_CI_CONFIG_GRACE,
   parseChecks,
@@ -254,6 +255,27 @@ describe("fixPushChecks", () => {
     expect(ciSettings({ ready: { fixPushChecks: "all" } })).not.toHaveProperty(
       "fixPushChecks",
     )
+  })
+})
+
+describe("migrationSettings", () => {
+  it("gives the config's policy and command, and says when it sets no policy", () => {
+    expect(migrationSettings(undefined)).toEqual({ policy: "unset" })
+    expect(migrationSettings({ ready: { migrations: "ask" } })).toEqual({
+      policy: "ask",
+    })
+    expect(
+      migrationSettings({
+        ready: {
+          migrations: "create",
+          migrationCommand: "bun run db:generate",
+        },
+      }),
+    ).toEqual({ policy: "create", command: "bun run db:generate" })
+    // A command alone doesn't let a flow create one.
+    expect(
+      migrationSettings({ ready: { migrationCommand: "bun run db:generate" } }),
+    ).toEqual({ policy: "unset", command: "bun run db:generate" })
   })
 })
 

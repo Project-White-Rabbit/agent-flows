@@ -8,6 +8,7 @@ import {
   HOOK_RESULTS,
   HOOKS_COMMAND,
   hooksInvariant,
+  migrationRule,
   RELEVANT_TESTS,
   REQUIRE_CONFIG,
   SAFE_CHECKS,
@@ -18,7 +19,7 @@ import {
 
 // The bar every automatic fix clears, said once and pointed to from each step.
 const CONFIDENCE =
-  "**Every fix must be high-confidence; if it isn't, stop and ask.** High-confidence: a lint, format, or type error with one obvious fix; a test that fails because the test itself is out of date with a change the branch meant to make; a version bump or changelog entry a check requires, made with the repo's own command for it, at the smallest level; generated files regenerated with the repo's command; an automated reviewer's suggestion that is mechanical and unambiguous (a rename, a null check, a missing `await`). Stop and ask when: a test fails for a reason that needs a change to source logic; a type error means a real API change; a review comment needs a judgment call (architecture, scope, behavior); the same failure survives a fix attempt; the failure is in infrastructure, is flaky, or is in code the branch doesn't touch; a version bump past the smallest level looks warranted; it involves a database migration or a dependency or toolchain version; anything unfamiliar. The bar: if you'd write a comment apologizing for a wrong guess, don't make the guess. Hand it back."
+  "**Every fix must be high-confidence; if it isn't, stop and ask.** High-confidence: a lint, format, or type error with one obvious fix; a test that fails because the test itself is out of date with a change the branch meant to make; a version bump or changelog entry a check requires, made with the repo's own command for it, at the smallest level; generated files regenerated with the repo's command; a missing database migration, created as the migrations policy allows; an automated reviewer's suggestion that is mechanical and unambiguous (a rename, a null check, a missing `await`). Stop and ask when: a test fails for a reason that needs a change to source logic; a type error means a real API change; a review comment needs a judgment call (architecture, scope, behavior); the same failure survives a fix attempt; the failure is in infrastructure, is flaky, or is in code the branch doesn't touch; a version bump past the smallest level looks warranted; it involves a database migration in any other way, or a dependency or toolchain version; anything unfamiliar. The bar: if you'd write a comment apologizing for a wrong guess, don't make the guess. Hand it back."
 
 export const readyFlow: Flow = devKit.defineFlow({
   schemaVersion: 1,
@@ -77,8 +78,9 @@ export const readyFlow: Flow = devKit.defineFlow({
     "**Sync owns the pull request's body and the issue.** Ready never writes either; it runs `{{cmd}}sync` for them.",
     "**Never rewrite pushed history yourself, and never force-push,** except a `--force-with-lease` push: when a stacking integration's `submit` fails on a branch it rebased, or, with the config's `sync.catchUp` `rebase`, of the branch sync rebased, leased on the remote tip `upstream` read. Without a stacking integration, sync catches up (by merging, unless `sync.catchUp` is `rebase`); with one, its `restack` and `submit` ops own the rebase and the push.",
     "**Never use destructive escapes** (`git reset --hard`, `git rebase --abort`, `git stash`, `git push --force` without `--force-with-lease`) to get out of a conflict.",
-    "**Never run a command with side effects outside the checkout** to check the branch: nothing that deploys, publishes, migrates or writes to a database, or calls a shared service. Read a script before running it when its name doesn't make that plain.",
-    "**Never create, edit, or apply a database migration, and never move a dependency or toolchain version** to make a check pass. Those are the team's decisions: surface them.",
+    "**Never run a command with side effects outside the checkout** to check the branch: nothing that deploys, publishes, migrates or writes to a database, or calls a shared service (the migrations policy says when a local dev database is fine). Read a script before running it when its name doesn't make that plain.",
+    migrationRule("stop and tell the user"),
+    "**Never move a dependency or toolchain version** to make a check pass. That's the team's decision: surface it.",
     "**Only change tests when fixing a failing test**, never source. A test that shows a source bug is the user's to look at.",
     hooksInvariant("ready", {
       afterPoint: true,
@@ -144,8 +146,11 @@ one is configured (codeReview: at \`every\` it reviews every run, at
 \`request\` only runs with --review). The config's \`ready\`
 section can name the fix and check commands; otherwise it runs the
 scripts of each package the branch touches, as the repo's agent
-instructions say. Its \`skip\` and \`ignoreChecks\` lists apply to every
-run; the flags add to them. Its \`before\`, \`beforePublish\`,
+instructions say. Its \`migrations\` says what happens when a schema
+change has no database migration: \`create\` generates it, \`ask\` stops
+for you; unset, the agent instructions decide, else it stops. Its
+\`skip\` and \`ignoreChecks\` lists apply to every run; the flags add
+to them. Its \`before\`, \`beforePublish\`,
 \`beforePush\`, \`beforeFixPush\`, and \`after\` hooks, and the general
 ones in the \`hooks\` section, run whatever is skipped.
 \`\`\``,
@@ -161,7 +166,7 @@ ones in the \`hooks\` section, run whatever is skipped.
 
 **Flags:** take \`--skip <steps>\` (comma-separated, may repeat) and \`--ignore-check <pattern>\` (may repeat) out of the arguments, for the plan below, and \`--review\` or \`--no-review\` (not both: that's a usage error) for the code review. ${UNKNOWN_FLAGS} Read plain words the same way: "don't write tests" is \`--skip tests\`; "skip the local checks" is \`--skip local\`; "don't wait for CI" or "just push it" is \`--skip ci\`; "ignore the review bots" is \`--skip reviews\`; "skip everything" or "just publish it" is \`--skip all\`; "don't wait on the Vercel preview" is \`--ignore-check 'Vercel*'\`; "get it reviewed" or "ask for a code review" is \`--review\`; "no review this time" is \`--no-review\`.
 
-Stop the whole flow and tell the user if any part of this step leaves something unresolved (a check it couldn't fix, a source bug a test found, a change elsewhere that needs judgment, a migration). Don't go on to sync with known-broken local state.
+Stop the whole flow and tell the user if any part of this step leaves something unresolved (a check it couldn't fix, a source bug a test found, a change elsewhere that needs judgment, a migration the policy leaves to them). Don't go on to sync with known-broken local state.
 
 ### 1a. Survey
 
@@ -172,12 +177,12 @@ Stop the whole flow and tell the user if any part of this step leaves something 
    - **Code review:** the entries that review this run, \`<reviewers>\`: every one with \`--review\`, else the ones at \`level\` \`every\`, none with \`--no-review\`. With \`--review\` and no entry, stop: \`No code reviewer is configured. Run {{cmd}}configure codeReview, then re-run.\` A requested review costs a run and posts on the pull request, so never request one the level and flags don't call for.
 3. **Pull request:** the source-control entry's \`currentPr\` op: \`<pr>\` is its number, or none.
 4. **Parent:** ${STACK_PARENT}
-5. **Scope:** \`{{command:ready}} plan --base <landed, else parent>\`, plus each \`--skip\` and \`--ignore-check\` from the flags as given (quote each pattern for the shell), fetches the parent and prints JSON: \`mergeBase\` (keep it as \`<mergeBase>\` for the whole flow, so a base that moves meanwhile doesn't change the scope), \`ahead\`, \`dirty\`, \`changed\` (every file the pull request will hold: committed since the merge base, uncommitted, and untracked), \`packages\` (each touched package's directory, manifest, how to run its scripts, and its fix and check scripts), \`instructions\` (the agent instruction files at the root and above each changed file, then the path-scoped rule files, \`.claude/rules/\` and \`.cursor/rules/\`, whose globs match a changed file), \`commands\` (the config's \`ready\` section, with \`{base}\` and \`{files}\` filled in: \`fix\`, \`checks\`, the \`tests\` template with \`{tests}\` still in it, and \`dropped\`, the commands left out because their \`{files}\` matched no changed file), \`skip\` (the steps this run skips: the config's \`ready.skip\` and the flags'), \`ignoreChecks\` (the CI check patterns this run ignores: the config's \`ready.ignoreChecks\` and the flags'), \`ci\` (\`timeoutMinutes\`, how long a CI pass waits, as \`<ciTimeout>\`; \`maxPasses\`, the most passes a \`loop\` run makes, when the config sets one; \`requiredChecks\`, the checks every wait holds out for until they report, which \`ci wait\` and \`ci record\` read from the config themselves, as they do \`settleGraceSeconds\`, \`requireChecks\`, and \`rollupChecks\` when the config sets them; \`fixPushChecks\` \`failed\` when the config's \`ready.fixPushChecks\` is \`failed\`; and \`noCiConfig\` when the repo has no CI config at all, so an empty check set reads as no CI after one poll rather than 3 minutes), and \`logDir\`. Keep \`skip\` and \`ignoreChecks\` for the whole flow: every step below names the \`skip\` entry that turns it off. When \`skip\` has \`reviews\`, \`<reviewers>\` is empty: nobody would read the findings (say so in the report when \`--review\` asked for one). If it fails because HEAD is detached, stop and tell the user to check out a branch; because it couldn't fetch the base branch, relay its message and stop (scoping against a stale base would pull in work that's already merged); because it can't skip a step, relay its message and the usage block from \`help\`, and stop.
+5. **Scope:** \`{{command:ready}} plan --base <landed, else parent>\`, plus each \`--skip\` and \`--ignore-check\` from the flags as given (quote each pattern for the shell), fetches the parent and prints JSON: \`mergeBase\` (keep it as \`<mergeBase>\` for the whole flow, so a base that moves meanwhile doesn't change the scope), \`ahead\`, \`dirty\`, \`changed\` (every file the pull request will hold: committed since the merge base, uncommitted, and untracked), \`packages\` (each touched package's directory, manifest, how to run its scripts, and its fix and check scripts), \`instructions\` (the agent instruction files at the root and above each changed file, then the path-scoped rule files, \`.claude/rules/\` and \`.cursor/rules/\`, whose globs match a changed file), \`commands\` (the config's \`ready\` section, with \`{base}\` and \`{files}\` filled in: \`fix\`, \`checks\`, the \`tests\` template with \`{tests}\` still in it, and \`dropped\`, the commands left out because their \`{files}\` matched no changed file), \`skip\` (the steps this run skips: the config's \`ready.skip\` and the flags'), \`ignoreChecks\` (the CI check patterns this run ignores: the config's \`ready.ignoreChecks\` and the flags'), \`ci\` (\`timeoutMinutes\`, how long a CI pass waits, as \`<ciTimeout>\`; \`maxPasses\`, the most passes a \`loop\` run makes, when the config sets one; \`requiredChecks\`, the checks every wait holds out for until they report, which \`ci wait\` and \`ci record\` read from the config themselves, as they do \`settleGraceSeconds\`, \`requireChecks\`, and \`rollupChecks\` when the config sets them; \`fixPushChecks\` \`failed\` when the config's \`ready.fixPushChecks\` is \`failed\`; and \`noCiConfig\` when the repo has no CI config at all, so an empty check set reads as no CI after one poll rather than 3 minutes), \`migrations\` (the \`policy\` for database migrations, \`ask\`, \`create\`, or \`unset\`, and the config's \`command\` that generates one), and \`logDir\`. Keep \`skip\` and \`ignoreChecks\` for the whole flow: every step below names the \`skip\` entry that turns it off. When \`skip\` has \`reviews\`, \`<reviewers>\` is empty: nobody would read the findings (say so in the report when \`--review\` asked for one). If it fails because HEAD is detached, stop and tell the user to check out a branch; because it couldn't fetch the base branch, relay its message and stop (scoping against a stale base would pull in work that's already merged); because it can't skip a step, relay its message and the usage block from \`help\`, and stop.
 6. **Anything to publish?** With no pull request, \`ahead\` 0, and \`dirty\` false, stop: \`Nothing to publish: no pull request, and no work ahead of <parent>.\`
 7. **Mark the run:** \`{{command:ready}} mark --mode <mode>\` records that ready ran on this branch, so \`{{cmd}}finish\` doesn't run it again.
 8. **The repo's \`before\` hooks:** \`{{command:hooks}} run ready.before --flow ready --mode <mode> --base <mergeBase> --pr <pr>\` (leave \`--pr\` out with no pull request). ${HOOK_RESULTS} They run whatever \`skip\` says: they're the repo's own requirements, not ready's steps. When they changed files, run the scope (5) again, with the same flags, so the steps below see them.
 
-Read every file in \`instructions\` you haven't already: they're where the repo says what must change together and how to check it, and they win over anything below.
+Read every file in \`instructions\` you haven't already: they're where the repo says what must change together and how to check it, and they win over anything below, except a \`migrations.policy\` of \`ask\` or \`create\`, which the config set.
 
 ### 1b. What must change together
 
@@ -187,7 +192,7 @@ Read every file in \`instructions\` you haven't already: they're where the repo 
 - **Mirrors:** files the instructions say are kept in step (two implementations of one interface, a rule written in two places, one skill per host).
 - **Generated files:** output the repo commits (built skills, clients, lockfiles); regenerate it with the repo's command when its source changed.
 - **Version and changelog:** a bump or changelog entry the repo's instructions or CI require for a package the branch changed, made with the repo's own command, at the smallest level.
-- **Schema:** a schema change with no matching migration. **Stop and tell the user**; never write or apply one.
+- **Schema:** a schema change with no matching migration. Go by the migrations policy: create it and review the file (the local sync commits it with the branch), or stop and tell the user.
 
 Fix what's missing when it's straightforward; flag it when it needs judgment. Only flag what genuinely applies (a dev-dependency bump doesn't need docs). Keep this quick.
 
@@ -356,7 +361,7 @@ Then, unless \`skip\` has \`reviews\`, the \`reviewThreads\` op for the pull req
 | **Required bookkeeping** | A check says a version bump, changelog entry, or regenerated file is missing | Make it with the repo's own command, at the smallest level. A bigger bump looks warranted: stop |
 | **Automated review** | An unresolved thread from an automated reviewer, or a point in a requested review's findings | A mechanical, unambiguous suggestion: apply it, and resolve the thread after the push (a finding in a comment has no thread to resolve: the report lists it as fixed). A judgment call, or a point that's only an observation: hand it back, without stopping the other fixes |
 | **Code scanning** | An open alert on a failed \`codeScanning\` check | A mechanical alert with one obvious, behavior-preserving fix on code the branch touched (an unused variable or import, a missing \`await\`): fix it like a local check miss. Anything that takes security judgment (an injection, an auth or permission check, crypto, secrets, data exposure, a sanitizer) or a dismissal: stop, with the alert's \`url\` |
-| **Migration or schema** | A check finds a schema change with no migration, or a migration problem | Stop: migrations need the user's approval |
+| **Migration or schema** | A check finds a schema change with no migration, or a migration problem | No migration, and the migrations policy is to create it: create it and review the file. Anything else (the policy is to ask, or an existing migration is the problem): stop |
 | **Dependency or toolchain version** | A check wants a dependency, runtime, or tool version moved or aligned | Stop: that's the team's decision |
 | **Cancelled** | A check ended \`cancelled\` | Stop: don't read a cancellation as a pass |
 | **Not the branch's** | Infrastructure, a flaky test, a timeout, or a failure in code the branch doesn't touch | Stop, with the check's name and log tail |
@@ -366,7 +371,7 @@ On a **stop** bucket, don't attempt the uncertain fix and don't push any partial
 
 ### Fix and push
 
-Apply the high-confidence fixes in this order, so later ones build on earlier ones: local check misses, then required bookkeeping, then automated review suggestions. After each bucket, \`git status --short\` must show a change; a fix that produced no diff is a stalled fix: stop and surface it.
+Apply the high-confidence fixes in this order, so later ones build on earlier ones: local check misses, then a missing migration, then required bookkeeping, then automated review suggestions. After each bucket, \`git status --short\` must show a change; a fix that produced no diff is a stalled fix: stop and surface it.
 
 Once the commit's checks have all settled, with no stop bucket and at least one fix, **rerun the local checks** on the batch before committing it, so a fix push never trades one failure for another: the fix commands, then the check commands, chosen as in 1d of {{skill-ref:main}} (the config's \`commands\`, else the touched packages' scripts with the relevant tests), run and capped the same way, minus what \`skip\` turns off there (\`fix\`, \`checks\`). Rerun them for every package the branch touches, not only the ones the fixes did. **With the plan's \`ci.fixPushChecks\` \`failed\`,** rerun only what the batch fixes: the fix commands on the files the fixes changed, then, for each failed check the batch fixes, the local command that runs what it runs (the lint of a lint check, the type check of a type check, the failing test files of a test check), in the packages the fixes touched; a CI failure with no local equivalent (a deploy, a service CI alone reaches) has none to rerun. CI runs everything on the push. A failure the batch caused gets a high-confidence fix and another rerun; one it didn't cause, or one that survives a fix, is a stop: report it and don't push. Then commit them in one batch: \`git add -A\`, then \`git commit -m "<message>"\` in the repo's convention (\`CI: address review comments\`, say), with attribution only as sync's commits have it (none at all when \`{{command:configure}} get repo.attribution --optional\` prints \`none\`).
 
@@ -399,7 +404,7 @@ with a \`--fixed\` for each failed check the batch meant to fix, so the next pas
 
 - **Open findings:** when any \`hooks.ts run\` this run printed an \`open\` list (a \`recheck: "report"\` hook's findings you left), \`Open (<hook>): <finding>\`, one line each, with the hook's log; leave the line out when there were none. They didn't stop ready, but they're the reviewer's to weigh.
 - **Mode** that ran (\`default\`, \`loop\`, or \`draft\`), the steps it skipped, and the CI check patterns it ignored, each with where it came from (the config or a flag).
-- **Local cleanup:** clean, fixed N things (what changed together, tests written, check fixes), or surfaced N for the user; the packages checked and with which commands.
+- **Local cleanup:** clean, fixed N things (what changed together, tests written, check fixes), each migration created (its path, the command, what it does, and whether it was applied to a local dev database), or surfaced N for the user; the packages checked and with which commands.
 - **Sync (local):** committed, caught up (and any conflicts resolved, by file), or nothing to do.
 - **Publish:** pushed or already published (and a \`submit\` that failed, with the push it fell back to); pull request opened or existing, with its URL in the stacking tool's app when \`submit\` printed one; marked ready, already ready, or left a draft in \`draft\` mode; its mergeability.
 - **Sync (remote):** the pull request and issue URLs, the issue's state, and whether sync created the issue (and as a sub-issue of which) or updated an existing one, from its report.
