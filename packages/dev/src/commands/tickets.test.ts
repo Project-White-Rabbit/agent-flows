@@ -88,6 +88,19 @@ describe("checkPlan", () => {
         { key: "b", title: "Rename", priority: "low", priorityFrom: "minor" },
         { key: "d", title: "Loss", priority: "urgent", priorityFrom: "judged" },
         {
+          key: "g",
+          title: "Sweep",
+          priority: "Audit",
+          priorityFrom: "guidance",
+        },
+        {
+          key: "e",
+          match: "ENG-13",
+          priority: "urgent",
+          priorityFrom: "guidance",
+          existing: { title: "Ranked by hand", priority: "low" },
+        },
+        {
           key: "c",
           match: "ENG-12",
           priority: "urgent",
@@ -103,7 +116,12 @@ describe("checkPlan", () => {
     expect(table).toContain("| Rename |  | low (P2) (minor) |")
     expect(table).toContain("| Loss |  | urgent (judged) |")
     expect(table).toContain("| Filed already |  | low (P2) |")
-    expect(rows[3]?.action).toBe("unchanged")
+    expect(table).toContain("| Sweep |  | none (Audit) (guidance) |")
+    expect(table).toContain("| Ranked by hand |  | low (P2) |")
+    expect(rows.slice(4).map((r) => r.action)).toEqual([
+      "unchanged",
+      "unchanged",
+    ])
   })
 
   it("keeps a priority taken from a closed issue", () => {

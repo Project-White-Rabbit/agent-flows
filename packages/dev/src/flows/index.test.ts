@@ -683,6 +683,37 @@ describe("dev flows", () => {
     )
   })
 
+  it("ranks by the notes, then the team's guidance, then the built-in rules", () => {
+    const all = renderBase()
+    for (const host of ["claude", "cursor", "codex", "amp"]) {
+      const file = (path: string) =>
+        all.find((f) => f.path === `flows/${host}/${path}`)?.content ?? ""
+      const main = file("create-tickets/flow.md")
+      expect(main).toMatch(/get tickets\.[^`]*tickets\.priorityGuidance/)
+      expect(main).toContain("When `priorityGuidance` names a file, read that")
+      const order = [
+        "a rank the notes or the user give always wins",
+        '"priorityFrom": "guidance"',
+        "**The built-in rules,** where the guidance says nothing",
+        '"priorityFrom": "minor"',
+        '"priorityFrom": "<ID>"',
+        "listed in `defaults`; with neither",
+        '"priorityFrom": "judged"',
+      ].map((text) => main.indexOf(text, main.indexOf("**Unranked work:**")))
+      expect(order).not.toContain(-1)
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+      expect(main).toContain("don't override it with `judged`")
+      expect(file("create-tickets/references/confirm.md")).toContain(
+        "`(guidance)`",
+      )
+      expect(file("create-tickets/references/apply.md")).toContain(
+        "`none, guidance: ",
+      )
+      expect(file("start-work/flow.md")).toContain("tickets.priorityGuidance")
+      expect(file("configure/flow.md")).toContain("`priorityGuidance`: ")
+    }
+  })
+
   it("takes the source issue's priority whether it is open or closed", () => {
     const all = renderBase()
     for (const host of ["claude", "cursor", "codex", "amp"]) {

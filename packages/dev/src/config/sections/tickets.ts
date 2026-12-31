@@ -330,6 +330,13 @@ export const tickets: SectionSpec = {
       check: (value: FieldValue) => ranksProblem(value as string[]),
     },
     {
+      key: "priorityGuidance",
+      description:
+        "The team's own rules for ranking new work, in words, or the repo-relative file that holds them (`docs/priorities.md`): create-tickets (and start-work, which files through it) ranks each new item the notes don't rank by them, ahead of its built-in rules (clearly minor work low, else the priority of the issue it comes out of, else the default), which still rank whatever the guidance says nothing about. A rank the notes or the person give always wins, and an issue that already exists keeps its own",
+      example:
+        "P0 is anything customer-facing that's broken. Audits are always the lowest rank. Follow-ups from a P0 stay P0 unless they're cleanup",
+    },
+    {
       key: "workspaceName",
       description:
         "How start-work names the workspace it opens on an issue (and the one `--reuse` renames), with `{id}` for the issue's id (`{id:short}` its number alone), `{title}` for its title (`{title:40}` cut at a word to at most 40 characters; `{category:N}` likewise), `{priority}` for its priority by the team's name for it (`ranks`), `{category}` for its label by the kind of work (from the tracker's `values.labels`), and `{due}` for its due date (`2026-11-30`; `{due:MM/DD}` in a format of `YYYY`, `YY`, `MMM`, `MM`, `M`, `DD`, and `D`, such as `{due:MMM D}` for `Nov 30`); default `{id}: {title}`. A priority, category, or due date the issue doesn't have drops out with the separator beside it and any word or symbol glued to it (`@{due}`, `due {due}`), and a bracketed part left with nothing filled in goes whole, its words included (`{title} (due {due:MMM D})` reads `Fix it` with no due date). Sync keeps the name in step when the issue's title, priority, or due date changes, unless someone renamed the workspace by hand (with no `{id}` in the template it can't tell, and leaves it). Work with no issue is still named after its title. A workspace opened in another repository is named by that repository's config",
@@ -435,6 +442,6 @@ export const tickets: SectionSpec = {
     },
   ],
   lookup:
-    "Leave it out unless the repo's agent instructions say how the team ranks and files work: a planning document per cycle, a mark for customer blockers, due dates required at some priorities, its own names for the priorities (P0, P1, …, read off the doc that maps them to the tracker's), parents ranked by their sub-issues, whether work goes under a larger issue, the order to take up the issues in (most urgent first, then the earliest due, …), the estimates the team sizes work in, which repository a tracker project's work lands in when it isn't this one",
+    "Leave it out unless the repo's agent instructions say how the team ranks and files work: a planning document per cycle, a mark for customer blockers, due dates required at some priorities, its own names for the priorities (P0, P1, …, read off the doc that maps them to the tracker's), its own rules for ranking new work (`priorityGuidance`: set it when the person gives some or a doc in the repo holds them, naming the doc rather than copying it; never required, so mention it at most once and move on without it), parents ranked by their sub-issues, whether work goes under a larger issue, the order to take up the issues in (most urgent first, then the earliest due, …), the estimates the team sizes work in, which repository a tracker project's work lands in when it isn't this one",
   detect: detectTickets,
 }

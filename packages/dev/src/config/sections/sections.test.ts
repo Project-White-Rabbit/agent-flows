@@ -243,6 +243,30 @@ describe("repo section", () => {
   })
 })
 
+describe("priority guidance in tickets", () => {
+  it("takes the team's rules in words or a file, and refuses anything else", () => {
+    const issues = (priorityGuidance: unknown) =>
+      checkConfig({
+        version: 3,
+        repo: { baseBranch: "main" },
+        tickets: { priorityGuidance },
+      }).issues
+    expect(issues("Audits are always P3.\nA broken login is P0.")).toEqual([])
+    expect(issues("docs/priorities.md")).toEqual([])
+    for (const bad of ["  ", ["Audits are P3"], true]) {
+      expect(issues(bad)).toEqual([
+        "tickets.priorityGuidance must be a non-empty string",
+      ])
+    }
+  })
+
+  it("is optional", () => {
+    const field = tickets.fields.find((f) => f.key === "priorityGuidance")
+    expect(field).toBeDefined()
+    expect(field?.required).toBeUndefined()
+  })
+})
+
 describe("ticket rules for sync and dates", () => {
   it("takes assignOnSync and a time zone for today", () => {
     const base = { version: 3, repo: { baseBranch: "main" } }
