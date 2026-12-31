@@ -483,6 +483,25 @@ describe("ready section's CI settle rules", () => {
   })
 })
 
+describe("ready section's migration policy", () => {
+  it("takes ask or create, and a command, and rejects anything else", () => {
+    const base = { version: 3, repo: { baseBranch: "main" } }
+    for (const migrations of ["ask", "create"]) {
+      expect(
+        checkConfig({
+          ...base,
+          ready: { migrations, migrationCommand: "bun run db:generate" },
+        }),
+      ).toEqual({ issues: [], warnings: [] })
+    }
+    for (const migrations of ["apply", "never", true]) {
+      expect(checkConfig({ ...base, ready: { migrations } }).issues).toEqual([
+        expect.stringContaining("ready.migrations must be"),
+      ])
+    }
+  })
+})
+
 describe("audit section", () => {
   it("takes a pass cap above zero", () => {
     const config = { version: 1, repo: { baseBranch: "main" } }

@@ -971,7 +971,7 @@ describe("dev flows", () => {
 
     it("reads the new settings, and fetches the base only when asked", () => {
       expect(run).toContain(
-        "get evaluate.record evaluate.scope evaluate.reviewer evaluate.stopOn evaluate.instructions evaluate.enforceInstructions evaluate.reportSections evaluate.tests evaluate.fetch --optional",
+        "get evaluate.record evaluate.scope evaluate.reviewer evaluate.stopOn evaluate.instructions evaluate.enforceInstructions evaluate.reportSections evaluate.tests evaluate.fetch ready.migrations --optional",
       )
       expect(run).toContain(
         "with `<fetch>` true, first `git fetch origin <base>`",
@@ -1516,6 +1516,46 @@ describe("dev flows", () => {
     const look = all("prototype")
     expect(look.indexOf("In the workspace app's browser pane")).toBeLessThan(
       look.indexOf("Else when this session's browser tools can open"),
+    )
+  })
+
+  it("leaves creating migrations to the repo's policy in ready, audit, and evaluate", () => {
+    const all = (id: string) =>
+      files
+        .filter((f) => f.path.startsWith(`flows/claude/${id}/`))
+        .map((f) => f.content)
+        .join("\n")
+    for (const [id, onAsk] of [
+      ["ready", "stop and tell the user"],
+      ["audit", "set the finding aside for the person"],
+    ] as const) {
+      const flow = all(id)
+      expect(flow).toContain(
+        "`create`: when a schema change has no migration, create it.",
+      )
+      expect(flow).toContain(`\`ask\`: never create one; ${onAsk}.`)
+      expect(flow).toContain(
+        "`unset`: `create` when the repo's agent instructions explicitly tell agents to create",
+      )
+      expect(flow).toContain("A set policy wins over the agent instructions.")
+      // Forbidden whatever the policy is.
+      expect(flow).toContain(
+        "**Under every policy:** never edit, rename, or delete a migration that's already merged or applied",
+      )
+      expect(flow).toContain(
+        "Never apply one to a shared or production database",
+      )
+      expect(flow).toContain("dependency or toolchain version")
+    }
+    // The old hard rule is gone, in the cleanup and in the CI pass.
+    const ready = all("ready")
+    expect(ready).not.toContain("Never create, edit, or apply a database")
+    expect(ready).not.toContain("migrations need the user's approval")
+    expect(ready).toContain("Go by the migrations policy")
+    expect(ready).toContain("the migrations policy is to create it: create it")
+    expect(all("evaluate")).toContain("ready.migrations --optional")
+    expect(all("evaluate")).toContain(
+      "With `create`, committing one is expected",
     )
   })
 

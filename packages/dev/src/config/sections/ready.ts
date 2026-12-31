@@ -314,7 +314,7 @@ export const ready: SectionSpec = {
   path: "ready",
   name: "Ready checks",
   purpose:
-    "The commands ready runs before it publishes a branch (unset, it runs the scripts of each package the branch touches), the steps it skips, the CI checks it ignores or waits for, how long and how many times it waits on CI, and the repo's own hooks at its steps",
+    "The commands ready runs before it publishes a branch (unset, it runs the scripts of each package the branch touches), the steps it skips, the CI checks it ignores or waits for, how long and how many times it waits on CI, whether agents create database migrations, and the repo's own hooks at its steps",
   fields: [
     {
       key: "fix",
@@ -406,6 +406,22 @@ export const ready: SectionSpec = {
         hint: "`all` or `failed`",
       },
     },
+    {
+      key: "migrations",
+      description:
+        "What ready and audit do when a schema change has no database migration, and what evaluate holds a branch's migrations to: `ask`, stop (audit sets it aside) and tell the user, never creating one; or `create`, generate it with the repo's own command, review the file, and keep it with the branch, never applying it to a shared or production database, and to a local dev one only when the agent instructions say to. Unset, agent instructions that explicitly tell agents to create migrations are followed as `create`, and anything else is `ask`; a value here wins over them. No value lets a flow edit a migration that's already merged or applied elsewhere",
+      example: "create",
+      pattern: {
+        regex: /^(ask|create)$/,
+        hint: "`ask` or `create`",
+      },
+    },
+    {
+      key: "migrationCommand",
+      description:
+        "Command that generates a migration from the schema change, run from the repo root as given when the policy is to create one. It must only write the file, not apply it. Unset, it's the command the agent instructions name, else the package's own script for it",
+      example: "bun run db:generate",
+    },
     hookField("ready.before"),
     hookField("ready.beforePublish"),
     hookField("ready.beforePush"),
@@ -414,5 +430,5 @@ export const ready: SectionSpec = {
   ],
   detect: (ctx) => detectReady(ctx)?.detection ?? detectPythonReady(ctx),
   lookup:
-    "Leave it out to run each touched package's own scripts and every step, and to wait on every CI check. Set `fix` and `checks` when the repo has one command for the whole check (`bun run validate`), or its own script that picks the checks a branch needs; detection proposes them from a root `validate`, `check`, `verify`, or `ci` script that chains others and runs nothing unsafe, its fix scripts, and, when that script runs no tests, the changed-tests command of the runner the root depends on, its test script runs, or a tracked runner config (`vitest.config.ts`) sets up, since `checks` replaces ready's own related-tests step; for a Python repo with no such script, detection proposes Ruff (else Black and Flake8) on `{files:*.py}`, and `pytest {tests}` as `tests`, through `uv run` or `poetry run` when that lockfile is tracked; `tests` when the repo's runner takes test files and the checks shouldn't pick them; `skip` and `ignoreChecks` when the team never wants a step, or a check is slow or optional (a preview deploy); `requiredChecks` for a check merging needs that may report late (one that gathers the others, like `tests-passed`); `ciTimeout` when CI takes longer than 15 minutes; `fixPushChecks` `failed` when the full local checks are too slow to rerun before every CI fix push; `maxPasses` to bound a `loop` run; `settleGrace` when a check registers only after the others finish; `requireChecks` when every commit runs CI, so no checks means something's wrong; `rollupChecks` for a check that only gathers the others; `before` for a check CI runs that ready would otherwise find only after pushing (a version bump), or a rule that applies only when certain paths change; `beforePublish` and `after` for the repo's own steps at those points; `beforePush` for a check of the commits about to publish, and `beforeFixPush` for the same check on CI fix pushes",
+    "Leave it out to run each touched package's own scripts and every step, and to wait on every CI check. Set `fix` and `checks` when the repo has one command for the whole check (`bun run validate`), or its own script that picks the checks a branch needs; detection proposes them from a root `validate`, `check`, `verify`, or `ci` script that chains others and runs nothing unsafe, its fix scripts, and, when that script runs no tests, the changed-tests command of the runner the root depends on, its test script runs, or a tracked runner config (`vitest.config.ts`) sets up, since `checks` replaces ready's own related-tests step; for a Python repo with no such script, detection proposes Ruff (else Black and Flake8) on `{files:*.py}`, and `pytest {tests}` as `tests`, through `uv run` or `poetry run` when that lockfile is tracked; `tests` when the repo's runner takes test files and the checks shouldn't pick them; `skip` and `ignoreChecks` when the team never wants a step, or a check is slow or optional (a preview deploy); `requiredChecks` for a check merging needs that may report late (one that gathers the others, like `tests-passed`); `ciTimeout` when CI takes longer than 15 minutes; `fixPushChecks` `failed` when the full local checks are too slow to rerun before every CI fix push; `maxPasses` to bound a `loop` run; `settleGrace` when a check registers only after the others finish; `requireChecks` when every commit runs CI, so no checks means something's wrong; `rollupChecks` for a check that only gathers the others; `migrations` `create` when agents should create the migration a schema change needs, or `ask` when a person must, whatever the agent instructions say; `migrationCommand` when neither the instructions nor a package script makes the generate command plain; `before` for a check CI runs that ready would otherwise find only after pushing (a version bump), or a rule that applies only when certain paths change; `beforePublish` and `after` for the repo's own steps at those points; `beforePush` for a check of the commits about to publish, and `beforeFixPush` for the same check on CI fix pushes",
 }
